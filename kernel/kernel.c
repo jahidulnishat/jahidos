@@ -13,10 +13,9 @@
 #include "drivers/timer.h"
 #include "drivers/keyboard.h"
 #include "lib/kprintf.h"
-#include "kernel/sysinfo.h"
 #include "shell/shell.h"
-
-struct sysinfo sysinfo;
+#include "mm/pmm.h"
+#include "mm/heap.h"
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -99,14 +98,13 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     interrupts_enable();
     ok("Interrupts enabled");
 
-    if (mbi->flags & MB_FLAG_MEM) {
-        sysinfo.mem_lower_kb = mbi->mem_lower;
-        sysinfo.mem_upper_kb = mbi->mem_upper;
-        vga_set_color(LIGHT_GREEN, BLACK); kprintf("[ ok ] ");
-        vga_set_color(LIGHT_GREY, BLACK);
-        kprintf("Memory detected: %u MB\n", (mbi->mem_upper + 1024) / 1024);
-        klog("[ ok ] Memory detected\n");
-    }
+    pmm_init(mbi);
+    char msg[64];
+    ksnprintf(msg, sizeof msg, "Page frame allocator: %u MB usable, %u frames free",
+              pmm_total_frames() * 4 / 1024, pmm_total_frames() - pmm_used_frames());
+    ok(msg);
+    heap_init();
+    ok("Kernel heap (kmalloc / kfree)");
 
     run_crash_test();
 

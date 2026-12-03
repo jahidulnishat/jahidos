@@ -6,7 +6,8 @@
 #include "drivers/vga.h"
 #include "drivers/timer.h"
 #include "arch/reboot.h"
-#include "kernel/sysinfo.h"
+#include "mm/pmm.h"
+#include "mm/heap.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -69,10 +70,80 @@ static void cmd_color(int argc, char **argv) {
 }
 
 static void cmd_mem(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "map") == 0) { pmm_print_map(); return; }
+
+    uint32_t total = pmm_total_frames(), used = pmm_used_frames(), free = total - used;
+    kprintf("Physical memory (4 KB frames):\n");
+    kprintf("  Total: %6u KB  (%u MB, %u frames)\n", total * 4, total * 4 / 1024, total);
+    kprintf("  Used:  %6u KB  (%u frames: low 1 MB, kernel, heap)\n", used * 4, used);
+    kprintf("  Free:  %6u KB  (%u MB, %u frames)\n", free * 4, free * 4 / 1024, free);
+
+    struct heap_stats h;
+    heap_get_stats(&h);
+    kprintf("Kernel heap:\n");
+    kprintf("  Size:  %6u KB, in use: %u bytes in %u blocks, %u free blocks\n",
+            h.size / 1024, h.used, h.blocks_used, h.blocks_free);
+    kprintf("Type 'mem map' for the BIOS memory map.\n");
+}
+
+/* Pass/fail line for memtest */
+static int check(const char *what, int good) {
+    vga_set_fg(good ? LIGHT_GREEN : LIGHT_RED);
+    kprintf(good ? "  [pass] " : "  [FAIL] ");
+    vga_set_color_raw(shell_text_color());
+    kprintf("%s\n", what);
+    return good;
+}
+
+static void cmd_memtest(int argc, char **argv) {
     (void)argc; (void)argv;
-    kprintf("Lower memory: %u KB\n", sysinfo.mem_lower_kb);
-    kprintf("Upper memory: %u KB (%u MB)\n", sysinfo.mem_upper_kb, sysinfo.mem_upper_kb / 1024);
-    kprintf("Total:        %u MB\n", (sysinfo.mem_lower_kb + sysinfo.mem_upper_kb) / 1024);
+    int ok = 1;
+    struct heap_stats before, after;
+    heap_get_stats(&before);
+    uint32_t frames_before = pmm_used_frames();
+
+    /* 1. Page frames: allocate a few, check they differ and are aligned, free them */
+    uint32_t f[4];
+    for (int i = 0; i < 4; i++) f[i] = pmm_alloc_frame();
+    int distinct = f[0] && f[1] != f[0] && f[2] != f[1] && f[3] != f[2];
+    int aligned  = !((f[0] | f[1] | f[2] | f[3]) & (PAGE_SIZE - 1));
+    kprintf("  frames: 0x%08X 0x%08X 0x%08X 0x%08X\n", f[0], f[1], f[2], f[3]);
+    ok &= check("4 page frames allocated, distinct and 4 KB aligned", distinct && aligned);
+    for (int i = 0; i < 4; i++) pmm_free_frame(f[i]);
+    ok &= check("frames freed, counter back to start", pmm_used_frames() == frames_before);
+
+    /* 2. Heap: blocks of different sizes, fill each with a pattern, verify */
+    static const uint32_t sizes[] = { 1, 16, 100, 1000, 4096, 20000, 64 * 1024 };
+    uint8_t *p[7];
+    int all = 1, intact = 1;
+    for (int i = 0; i < 7; i++) {
+        p[i] = kmalloc(sizes[i]);
+        if (!p[i] || ((uint32_t)p[i] & 15)) all = 0;
+        else memset(p[i], 0x40 + i, sizes[i]);
+    }
+    ok &= check("7 blocks from 1 byte to 64 KB, 16-byte aligned", all);
+    for (int i = 0; all && i < 7; i++)
+        for (uint32_t j = 0; j < sizes[i]; j++) if (p[i][j] != 0x40 + i) intact = 0;
+    ok &= check("no block overwrote another", all && intact);
+
+    /* 3. Free every other block, then the rest: everything should merge back */
+    for (int i = 0; i < 7; i += 2) kfree(p[i]);
+    for (int i = 1; i < 7; i += 2) kfree(p[i]);
+    heap_get_stats(&after);
+    ok &= check("all blocks freed and merged again", after.used == before.used);
+
+    /* 4. Reuse: freeing then asking again gives the same memory back */
+    void *a = kmalloc(256); kfree(a);
+    void *b = kmalloc(256); kfree(b);
+    ok &= check("freed memory is reused", a == b);
+
+    /* 5. A block bigger than the heap makes it grow */
+    void *big = kmalloc(before.size + 1);
+    ok &= check("huge block makes the heap grow", big != 0);
+    kfree(big);
+
+    vga_set_fg(ok ? LIGHT_GREEN : LIGHT_RED);
+    kprintf(ok ? "memtest: all tests passed\n" : "memtest: SOME TESTS FAILED\n");
 }
 
 static void cmd_about(int argc, char **argv) {
@@ -111,7 +182,8 @@ static const struct command commands[] = {
     { "echo",   "<text>",    "print the text back",                  cmd_echo   },
     { "uptime", "",          "time since boot",                      cmd_uptime },
     { "color",  "<fg> <bg>", "change text colors (no args: list)",   cmd_color  },
-    { "mem",    "",          "show memory information",              cmd_mem    },
+    { "mem",    "[map]",     "memory: total / used / free",          cmd_mem    },
+    { "memtest","",          "test the page allocator and kmalloc",  cmd_memtest},
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "panic",  "[ud2]",     "crash on purpose (test the panic screen)", cmd_panic },
     { "reboot", "",          "restart the computer",                 cmd_reboot },

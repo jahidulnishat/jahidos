@@ -30,7 +30,7 @@ boot/          boot.asm (Multiboot entry, stack), linker.ld
 arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
 drivers/       vga.c serial.c timer.c keyboard.c (rtc later)
-mm/            pmm.c heap.c (Phase 6)
+mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, parser) commands.c (command table)
 apps/          snake.c (Phase 7)
@@ -61,7 +61,10 @@ docs/screenshots/  PNGs for the README
   Arrow keys come out as KEY_UP/DOWN/LEFT/RIGHT (0x80-0x83).
 - Shell: add a command = write `cmd_xxx(argc, argv)` in shell/commands.c + one line in the `commands` table.
   Use `vga_set_fg()` (not `vga_set_color`) inside commands so the user's `color` background is kept.
-- `kernel/sysinfo.h`: facts collected at boot (Multiboot memory sizes) for commands to read.
+- Memory: `mm/pmm.c` = bitmap of 4 KB frames (static 128 KB bitmap covers 4 GB). Built from the Multiboot
+  memory map; first 1 MB and `kernel_start..kernel_end` (linker symbols) are reserved. Returns 0 on failure.
+- `mm/heap.c` = first-fit list of 16-byte headers (magic values catch bad/double kfree -> panic), merges
+  adjacent free blocks, grows by >= 64 frames from the PMM. No paging yet, so physical == virtual.
 
 ## Status
 - [x] Phase 1 — GRUB boot, VGA text driver, colors, scrolling, memory size
@@ -70,8 +73,8 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 3.5 — clean folder structure, recursive Makefile, kprintf/string lib, panic module
 - [x] Phase 4 — PIC remap, IRQs, PIT 100 Hz + uptime clock, PS/2 keyboard (v0.4)
 - [x] Phase 5 — shell: prompt, line editing, history, command table (v0.5)
-- [ ] Phase 6 — memory map, page frame allocator, kmalloc/kfree (v0.6)
+- [x] Phase 6 — memory map, bitmap page frame allocator, kmalloc/kfree, `mem`, `memtest` (v0.6)
 - [ ] Phase 7 — snake (v0.7)
 - [ ] Phase 8 — RTC `time`, paging (v0.8, stretch)
 
-Current version: **v0.5**
+Current version: **v0.6**
