@@ -1,8 +1,11 @@
-/* kernel.c - JahidOS starter kernel (Phase 1: VGA text driver)
+/* kernel.c - JahidOS kernel (Phase 2: serial debug + GDT)
  * No libc here: every function we use, we write ourselves.
  */
 #include <stdint.h>
 #include <stddef.h>
+#include "io.h"
+#include "serial.h"
+#include "gdt.h"
 
 /* ---------- VGA text mode ---------- */
 #define VGA_WIDTH  80
@@ -21,11 +24,6 @@ static uint8_t cur_color;
 
 static inline uint8_t make_color(enum color fg, enum color bg) { return fg | bg << 4; }
 static inline uint16_t vga_entry(char c, uint8_t color) { return (uint16_t)c | (uint16_t)color << 8; }
-
-/* Write a byte to an I/O port (used to move the blinking cursor) */
-static inline void outb(uint16_t port, uint8_t val) {
-    __asm__ volatile ("outb %0, %1" : : "a"(val), "Nd"(port));
-}
 
 static void move_cursor(void) {
     uint16_t pos = row * VGA_WIDTH + col;
@@ -75,15 +73,32 @@ struct multiboot_info {
     uint32_t mem_upper;   /* KB above 1 MB */
 };
 
+/* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
     term_set_color(LIGHT_GREEN, BLACK); term_write("[ ok ] ");
     term_set_color(LIGHT_GREY, BLACK);  term_write(msg); term_putc('\n');
+    serial_write("[ ok ] "); serial_write(msg); serial_write("\n");
+}
+
+static void fail(const char *msg) {
+    term_set_color(LIGHT_RED, BLACK);   term_write("[fail] ");
+    term_set_color(LIGHT_GREY, BLACK);  term_write(msg); term_putc('\n');
+    serial_write("[fail] "); serial_write(msg); serial_write("\n");
+}
+
+/* Read the current code segment register (to prove the GDT is live) */
+static uint16_t read_cs(void) {
+    uint16_t cs;
+    __asm__ volatile ("mov %%cs, %0" : "=r"(cs));
+    return cs;
 }
 
 /* ---------- Entry point (called from boot.asm) ---------- */
 void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     term_set_color(LIGHT_GREY, BLACK);
     term_clear();
+    int serial_ok = (serial_init() == 0);
+    serial_write("\n=== JahidOS serial log ===\n");
 
     term_set_color(LIGHT_CYAN, BLACK);
     term_write("     _       _     _     _  ___  ____  \n");
@@ -92,7 +107,7 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     term_write("| |_| | (_| | | | | | (_| | |_| |___) |\n");
     term_write(" \\___/ \\__,_|_| |_|_|\\__,_|\\___/|____/ \n\n");
     term_set_color(YELLOW, BLACK);
-    term_write("JahidOS v0.1 - booting...\n\n");
+    term_write("JahidOS v0.2 - booting...\n\n");
 
     if (magic != 0x2BADB002) {
         term_set_color(WHITE, RED);
@@ -101,16 +116,23 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     }
     ok("Multiboot handshake");
     ok("VGA text driver");
+    if (serial_ok) ok("Serial debug port (COM1)");
+    else           fail("Serial debug port (COM1)");
+
+    gdt_init();
+    ok("GDT loaded");
+    serial_write("       CS = "); serial_write_hex(read_cs()); serial_write(" (expect 0x08)\n");
 
     if (mbi->flags & 0x1) {
         term_set_color(LIGHT_GREEN, BLACK); term_write("[ ok ] ");
         term_set_color(LIGHT_GREY, BLACK);  term_write("Memory detected: ");
         term_write_num((mbi->mem_upper + 1024) / 1024, 10);
         term_write(" MB\n");
+        serial_write("[ ok ] Memory detected\n");
     }
 
     term_set_color(DARK_GREY, BLACK);
-    term_write("\nNext up: GDT, IDT, keyboard... (Phase 2)\n");
+    term_write("\nNext up: IDT + exceptions (Phase 3)\n");
     term_set_color(WHITE, BLACK);
     term_write("\n> ");
 }

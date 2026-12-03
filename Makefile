@@ -7,15 +7,18 @@ CFLAGS  := -m32 -std=gnu99 -ffreestanding -O2 -Wall -Wextra \
            -fno-pie -fno-stack-protector -fno-builtin -nostdlib
 LDFLAGS := -m elf_i386 -T linker.ld -nostdlib
 
-OBJS := build/boot.o build/kernel.o
+ASM_SRCS := $(wildcard boot/*.asm)
+C_SRCS   := $(wildcard kernel/*.c)
+OBJS     := $(patsubst boot/%.asm,build/%.o,$(ASM_SRCS)) \
+            $(patsubst kernel/%.c,build/%.o,$(C_SRCS))
 
 all: jahidos.iso
 
-build/boot.o: boot/boot.asm
+build/%.o: boot/%.asm
 	@mkdir -p build
 	nasm -f elf32 $< -o $@
 
-build/%.o: kernel/%.c
+build/%.o: kernel/%.c kernel/*.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -28,7 +31,7 @@ jahidos.iso: build/jahidos.bin iso/boot/grub/grub.cfg
 	grub-mkrescue -o $@ iso 2>/dev/null
 
 run: jahidos.iso
-	qemu-system-i386 -cdrom $<
+	qemu-system-i386 -cdrom $< -serial stdio
 
 debug: jahidos.iso
 	qemu-system-i386 -cdrom $< -s -S &
