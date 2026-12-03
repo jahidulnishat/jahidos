@@ -27,9 +27,9 @@ Headless test example:
 ## Layout
 ```
 boot/          boot.asm (Multiboot entry, stack), linker.ld
-arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
-drivers/       vga.c serial.c timer.c keyboard.c (rtc later)
+drivers/       vga.c serial.c timer.c keyboard.c rtc.c
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, parser) commands.c (command table)
@@ -64,7 +64,11 @@ docs/screenshots/  PNGs for the README
 - Memory: `mm/pmm.c` = bitmap of 4 KB frames (static 128 KB bitmap covers 4 GB). Built from the Multiboot
   memory map; first 1 MB and `kernel_start..kernel_end` (linker symbols) are reserved. Returns 0 on failure.
 - `mm/heap.c` = first-fit list of 16-byte headers (magic values catch bad/double kfree -> panic), merges
-  adjacent free blocks, grows by >= 64 frames from the PMM. No paging yet, so physical == virtual.
+  adjacent free blocks, grows by >= 64 frames from the PMM.
+- Paging (`arch/i386/paging.c`): identity map 0 .. end of RAM (rounded to 4 MB), so physical == virtual.
+  Page 0 is NOT mapped: NULL dereference -> page fault, panic screen shows CR2. Order in kernel_main:
+  pmm_init -> paging_init -> heap_init. Page tables come from the PMM before paging is switched on.
+- RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
 - Snake draws with `vga_put_at` (CP437 block/box characters), timing from `timer_ticks()`, input from
   `kbd_poll()`. Body buffer comes from `kmalloc` and is freed on exit.
 - Testing tip: QEMU drops `sendkey` input while the VM is stopped (`stop`), so send keys only while running.
@@ -78,6 +82,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 5 — shell: prompt, line editing, history, command table (v0.5)
 - [x] Phase 6 — memory map, bitmap page frame allocator, kmalloc/kfree, `mem`, `memtest` (v0.6)
 - [x] Phase 7 — Snake: arrows/WASD, score + best, speeds up, pause, game over box (v0.7)
-- [ ] Phase 8 — RTC `time`, paging (v0.8, stretch)
+- [x] Phase 8 — CMOS RTC `time`, paging with identity map + NULL guard page, CR2 on panic (v0.8)
 
-Current version: **v0.7**
+Current version: **v0.8**

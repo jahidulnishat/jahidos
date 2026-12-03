@@ -9,6 +9,8 @@
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "apps/snake.h"
+#include "drivers/rtc.h"
+#include "arch/paging.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -84,6 +86,9 @@ static void cmd_mem(int argc, char **argv) {
     kprintf("Kernel heap:\n");
     kprintf("  Size:  %6u KB, in use: %u bytes in %u blocks, %u free blocks\n",
             h.size / 1024, h.used, h.blocks_used, h.blocks_free);
+    kprintf("Paging: %s, %u MB identity-mapped with %u page tables, directory at 0x%08X\n",
+            paging_enabled() ? "on" : "off", paging_mapped_bytes() / (1024 * 1024),
+            paging_tables(), paging_directory());
     kprintf("Type 'mem map' for the BIOS memory map.\n");
 }
 
@@ -157,12 +162,29 @@ static void cmd_about(int argc, char **argv) {
     kprintf("Boots with GRUB (Multiboot), runs in protected mode, no libc.\n");
 }
 
+static void cmd_time(int argc, char **argv) {
+    (void)argc; (void)argv;
+    static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    struct rtc_time t;
+    rtc_read(&t);
+    if (t.month < 1 || t.month > 12) { kprintf("The RTC returned a strange date.\n"); return; }
+    kprintf("%s, %u %s %u  %02u:%02u:%02u (UTC)\n", rtc_weekday(&t), t.day, months[t.month - 1],
+            t.year, t.hour, t.minute, t.second);
+}
+
 static void cmd_panic(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "pf") == 0) {
+        kprintf("Reading from a NULL pointer (page 0 is not mapped)...\n");
+        volatile uintptr_t null_addr = 0;       /* volatile: the compiler can't see it is NULL */
+        volatile uint32_t v = *(volatile uint32_t *)null_addr;
+        (void)v;
+    }
     if (argc > 1 && strcmp(argv[1], "ud2") == 0) {
         kprintf("Executing an invalid instruction...\n");
         __asm__ volatile ("ud2");
     }
-    kprintf("Dividing by zero... (try 'panic ud2' for an invalid opcode)\n");
+    kprintf("Dividing by zero... (also try 'panic ud2' or 'panic pf')\n");
     volatile int a = 1, b = 0;
     volatile int c = a / b;
     (void)c;
@@ -195,7 +217,8 @@ static const struct command commands[] = {
     { "memtest","",          "test the page allocator and kmalloc",  cmd_memtest},
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
-    { "panic",  "[ud2]",     "crash on purpose (test the panic screen)", cmd_panic },
+    { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
+    { "panic",  "[ud2|pf]",    "crash on purpose (test the panic screen)", cmd_panic },
     { "reboot", "",          "restart the computer",                 cmd_reboot },
 };
 #define COMMAND_COUNT (int)(sizeof commands / sizeof commands[0])

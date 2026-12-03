@@ -16,6 +16,7 @@
 #include "shell/shell.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
+#include "arch/paging.h"
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -102,6 +103,10 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     char msg[64];
     ksnprintf(msg, sizeof msg, "Page frame allocator: %u MB usable, %u frames free",
               pmm_total_frames() * 4 / 1024, pmm_total_frames() - pmm_used_frames());
+    ok(msg);
+    paging_init();
+    ksnprintf(msg, sizeof msg, "Paging on: %u MB identity-mapped, NULL page guarded",
+              paging_mapped_bytes() / (1024 * 1024));
     ok(msg);
     heap_init();
     ok("Kernel heap (kmalloc / kfree)");

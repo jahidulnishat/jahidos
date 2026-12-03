@@ -45,6 +45,18 @@ void panic_exception(struct registers *r, const char *name) {
     reg_row("EDX", r->edx, "ESI", r->esi, "EDI", r->edi);
     reg_row("EBP", r->ebp, "ESP", r->esp, "EFL", r->eflags);
 
+    if (r->int_no == 14) {                     /* page fault: CR2 holds the bad address */
+        uint32_t cr2;
+        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
+        vga_set_color(YELLOW, RED);
+        kprintf("\n  Fault address CR2=0x%08X: %s, %s, %s mode\n", cr2,
+                r->err_code & 1 ? "protection violation" : "page not present",
+                r->err_code & 2 ? "write" : "read",
+                r->err_code & 4 ? "user" : "kernel");
+        klog("CR2=0x%08X\n", cr2);
+        if (cr2 < 0x1000) kprintf("  This looks like a NULL pointer!\n");
+    }
+
     vga_set_color(LIGHT_GREY, RED);
     kprintf("\n  EIP is the address of the instruction that crashed.\n");
     kprintf("  Find it with:  addr2line -e build/jahidos.bin <EIP>\n\n");
