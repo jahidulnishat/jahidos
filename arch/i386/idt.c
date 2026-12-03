@@ -6,8 +6,8 @@
  *   32-47  : hardware IRQs (timer, keyboard) -> Phase 4
  *   48-255 : free (system calls later)
  */
-#include "idt.h"
-#include "gdt.h"
+#include "arch/idt.h"
+#include "arch/gdt.h"
 
 struct idt_entry {
     uint16_t base_low;    /* handler address, low 16 bits  */
@@ -25,7 +25,7 @@ struct idt_ptr {
 static struct idt_entry idt[256];
 static struct idt_ptr   ip;
 
-extern uint32_t isr_stub_table[32];   /* addresses of isr0..isr31 in boot/isr.asm */
+extern uint32_t isr_stub_table[32];   /* addresses of isr0..isr31 in arch/i386/isr_stubs.asm */
 
 void idt_set_gate(uint8_t num, uint32_t handler, uint16_t selector, uint8_t flags) {
     idt[num].base_low  = handler & 0xFFFF;

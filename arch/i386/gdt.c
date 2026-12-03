@@ -6,7 +6,7 @@
  * vs user (ring 3). Real memory protection comes later with paging.
  */
 #include <stdint.h>
-#include "gdt.h"
+#include "arch/gdt.h"
 
 struct gdt_entry {
     uint16_t limit_low;

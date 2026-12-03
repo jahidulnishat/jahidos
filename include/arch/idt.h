@@ -1,9 +1,9 @@
 /* idt.h - Interrupt Descriptor Table */
-#ifndef IDT_H
-#define IDT_H
+#ifndef ARCH_IDT_H
+#define ARCH_IDT_H
 #include <stdint.h>
 
-/* CPU state saved by boot/isr.asm before calling C.
+/* CPU state saved by arch/i386/isr_stubs.asm before calling C.
  * Order must match the push order in isr_common exactly. */
 struct registers {
     uint32_t ds;                                      /* pushed by us        */

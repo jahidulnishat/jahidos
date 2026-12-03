@@ -2,8 +2,8 @@
  * Anything written here shows up in your Ubuntu terminal
  * when QEMU runs with "-serial stdio" (make run does this).
  */
-#include "serial.h"
-#include "io.h"
+#include "drivers/serial.h"
+#include "arch/io.h"
 
 #define COM1 0x3F8
 

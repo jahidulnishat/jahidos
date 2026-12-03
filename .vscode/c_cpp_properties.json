@@ -1,0 +1,14 @@
+{
+    "configurations": [
+        {
+            "name": "JahidOS (i386 freestanding)",
+            "compilerPath": "/usr/bin/gcc",
+            "compilerArgs": ["-m32", "-ffreestanding", "-nostdlib", "-fno-builtin"],
+            "intelliSenseMode": "linux-gcc-x86",
+            "cStandard": "gnu99",
+            "includePath": ["${workspaceFolder}/include"],
+            "defines": []
+        }
+    ],
+    "version": 4
+}

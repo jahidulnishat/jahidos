@@ -1,6 +1,6 @@
 /* serial.h - COM1 serial port, used for debug logs */
-#ifndef SERIAL_H
-#define SERIAL_H
+#ifndef DRIVERS_SERIAL_H
+#define DRIVERS_SERIAL_H
 #include <stdint.h>
 
 int  serial_init(void);              /* returns 0 on success */

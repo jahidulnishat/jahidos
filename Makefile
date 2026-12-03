@@ -1,48 +1,63 @@
 # Makefile - build JahidOS
-# Uses i686-elf-gcc if you built a cross-compiler, otherwise host gcc in 32-bit mode.
+# Finds every .c and .asm file in the source folders, builds each into
+# build/<same path>.o, links them into build/jahidos.bin and wraps that
+# in a bootable GRUB ISO.
+
+# Use a cross-compiler if you have one, otherwise host gcc in 32-bit mode.
 CC := $(shell command -v i686-elf-gcc 2>/dev/null || echo gcc)
 LD := $(shell command -v i686-elf-ld 2>/dev/null || echo ld)
 
-CFLAGS  := -m32 -std=gnu99 -ffreestanding -O2 -g -Wall -Wextra \
-           -fno-pie -fno-stack-protector -fno-builtin -nostdlib
-LDFLAGS := -m elf_i386 -T linker.ld -nostdlib
+SRC_DIRS := boot arch kernel drivers mm lib shell apps
+CFLAGS   := -m32 -std=gnu99 -ffreestanding -O2 -g -Wall -Wextra \
+            -fno-pie -fno-stack-protector -fno-builtin -nostdlib \
+            -Iinclude -MMD -MP
+LDFLAGS  := -m elf_i386 -T boot/linker.ld -nostdlib
 
-ASM_SRCS := $(wildcard boot/*.asm)
-C_SRCS   := $(wildcard kernel/*.c)
 # make run TEST=DIVZERO  -> builds a kernel that crashes on purpose
 ifdef TEST
 CFLAGS += -DTEST_$(TEST)
 endif
 
-OBJS     := $(patsubst boot/%.asm,build/%.asm.o,$(ASM_SRCS)) \
-            $(patsubst kernel/%.c,build/%.o,$(C_SRCS))
+C_SRCS   := $(shell find $(SRC_DIRS) -name '*.c' 2>/dev/null)
+ASM_SRCS := $(shell find $(SRC_DIRS) -name '*.asm' 2>/dev/null)
+OBJS     := $(patsubst %,build/%.o,$(ASM_SRCS) $(C_SRCS))
+DEPS     := $(OBJS:.o=.d)
 
-all: jahidos.iso
+KERNEL := build/jahidos.bin
+ISO    := jahidos.iso
+QEMU   := qemu-system-i386 -m 128
 
-build/%.asm.o: boot/%.asm
-	@mkdir -p build
-	nasm -f elf32 $< -o $@
+all: $(ISO)
 
-build/%.o: kernel/%.c kernel/*.h
-	@mkdir -p build
-	$(CC) $(CFLAGS) -c $< -o $@
+build/%.c.o: %.c
+	@mkdir -p $(dir $@)
+	@echo "  CC    $<"
+	@$(CC) $(CFLAGS) -c $< -o $@
 
-build/jahidos.bin: $(OBJS) linker.ld
-	$(LD) $(LDFLAGS) -o $@ $(OBJS)
-	grub-file --is-x86-multiboot $@ && echo "Multiboot OK"
+build/%.asm.o: %.asm
+	@mkdir -p $(dir $@)
+	@echo "  AS    $<"
+	@nasm -f elf32 $< -o $@
 
-jahidos.iso: build/jahidos.bin iso/boot/grub/grub.cfg
-	cp $< iso/boot/jahidos.bin
-	grub-mkrescue -o $@ iso 2>/dev/null
+$(KERNEL): $(OBJS) boot/linker.ld
+	@echo "  LD    $@"
+	@$(LD) $(LDFLAGS) -o $@ $(OBJS)
+	@grub-file --is-x86-multiboot $@ && echo "  OK    Multiboot header found"
 
-run: jahidos.iso
-	qemu-system-i386 -cdrom $< -serial stdio
+$(ISO): $(KERNEL) iso/boot/grub/grub.cfg
+	@cp $< iso/boot/jahidos.bin
+	@echo "  ISO   $@"
+	@grub-mkrescue -o $@ iso 2>/dev/null
 
-debug: jahidos.iso
-	qemu-system-i386 -cdrom $< -s -S &
-	gdb build/jahidos.bin -ex "target remote :1234"
+run: $(ISO)
+	$(QEMU) -cdrom $< -serial stdio
+
+debug: $(ISO)
+	$(QEMU) -cdrom $< -s -S &
+	gdb $(KERNEL) -ex "target remote :1234"
 
 clean:
-	rm -rf build iso/boot/jahidos.bin jahidos.iso
+	rm -rf build iso/boot/jahidos.bin $(ISO)
 
 .PHONY: all run debug clean
+-include $(DEPS)

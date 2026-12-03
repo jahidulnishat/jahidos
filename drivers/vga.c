@@ -1,10 +1,10 @@
-/* terminal.c - VGA text mode driver.
+/* vga.c - VGA text mode driver.
  * The screen is an 80x25 array of 16-bit cells at address 0xB8000:
  * low byte = character, high byte = color (4 bits bg, 4 bits fg).
  */
 #include <stddef.h>
-#include "terminal.h"
-#include "io.h"
+#include "drivers/vga.h"
+#include "arch/io.h"
 
 #define VGA_WIDTH  80
 #define VGA_HEIGHT 25
@@ -23,9 +23,9 @@ static void move_cursor(void) {
     outb(0x3D4, 0x0E); outb(0x3D5, (uint8_t)(pos >> 8));
 }
 
-void term_set_color(enum color fg, enum color bg) { cur_color = fg | bg << 4; }
+void vga_set_color(enum color fg, enum color bg) { cur_color = fg | bg << 4; }
 
-void term_clear(void) {
+void vga_clear(void) {
     for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) VGA[i] = vga_entry(' ', cur_color);
     row = col = 0;
     move_cursor();
@@ -37,7 +37,7 @@ static void scroll(void) {
     row = VGA_HEIGHT - 1;
 }
 
-void term_putc(char c) {
+void vga_putc(char c) {
     if (c == '\n') { col = 0; row++; }
     else {
         VGA[row * VGA_WIDTH + col] = vga_entry(c, cur_color);
@@ -47,18 +47,18 @@ void term_putc(char c) {
     move_cursor();
 }
 
-void term_write(const char *s) { while (*s) term_putc(*s++); }
+void vga_write(const char *s) { while (*s) vga_putc(*s++); }
 
-void term_write_num(uint32_t n, int base) {
+void vga_write_num(uint32_t n, int base) {
     char buf[33]; int i = 0;
     const char *digits = "0123456789ABCDEF";
-    if (n == 0) { term_putc('0'); return; }
+    if (n == 0) { vga_putc('0'); return; }
     while (n) { buf[i++] = digits[n % base]; n /= base; }
-    while (i--) term_putc(buf[i]);
+    while (i--) vga_putc(buf[i]);
 }
 
-void term_write_hex(uint32_t n) {
+void vga_write_hex(uint32_t n) {
     const char *d = "0123456789ABCDEF";
-    term_write("0x");
-    for (int i = 28; i >= 0; i -= 4) term_putc(d[(n >> i) & 0xF]);
+    vga_write("0x");
+    for (int i = 28; i >= 0; i -= 4) vga_putc(d[(n >> i) & 0xF]);
 }

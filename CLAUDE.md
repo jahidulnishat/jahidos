@@ -1,0 +1,67 @@
+# CLAUDE.md — JahidOS
+
+Hobby 32-bit x86 operating system in C (gnu99, freestanding). Boots with GRUB (Multiboot 1), runs in QEMU.
+Author: Md Jahidul Kamal Islam (GitHub: jahidulnishat).
+
+## Environment
+- Windows 11 + WSL2 Ubuntu, Linux user `jahid`, project at `/home/jahid/jahidos`, edited in VS Code (WSL).
+- Toolchain: host `gcc -m32 -ffreestanding`, `ld -m elf_i386`, `nasm -f elf32`, `grub-mkrescue` (+ xorriso, mtools),
+  `qemu-system-i386`, `gdb`. A cross-compiler (`i686-elf-gcc`) is used automatically if it is on PATH.
+- No sudo password available to the agent: packages must be installed by the user.
+
+## Commands
+| Command | What it does |
+|---|---|
+| `make` | build `build/jahidos.bin` and `jahidos.iso` |
+| `make run` | boot in QEMU, serial log printed to the terminal |
+| `make debug` | boot paused, attach gdb on :1234 |
+| `make clean` | remove build outputs |
+| `make clean && make run TEST=DIVZERO` (or `TEST=UD2`) | deliberate crash, must show the red panic screen |
+| `python3 tools/qemu_test.py jahidos.iso OUT steps...` | headless boot test: sendkey typing, VGA text dump, PNG screenshot, serial log |
+| `addr2line -e build/jahidos.bin <EIP>` | map a crash address to a source line |
+| `qemu-system-i386 -cdrom jahidos.iso -d int,cpu_reset -no-reboot` | trace interrupts / triple faults |
+
+Headless test example:
+`python3 tools/qemu_test.py jahidos.iso /tmp/t wait:3 'type:help\n' wait:1 text:help shot:help`
+
+## Layout
+```
+boot/          boot.asm (Multiboot entry, stack), linker.ld
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm (irq/pic: Phase 4)
+kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
+drivers/       vga.c serial.c (timer, keyboard, rtc later)
+mm/            pmm.c heap.c (Phase 6)
+lib/           string.c kprintf.c
+shell/         shell.c commands.c (Phase 5)
+apps/          snake.c (Phase 7)
+include/       one header per module, mirroring the folders (include/arch/io.h etc.)
+iso/boot/grub/ grub.cfg
+tools/         qemu_test.py (headless test driver)
+docs/screenshots/  PNGs for the README
+```
+
+## Conventions
+- C only (gnu99, freestanding, no libc). Allowed headers: stdint.h, stddef.h, stdbool.h, stdarg.h.
+  Use our own `lib/string.c` (memset, memcpy, strlen, strcmp, strncmp, itoa, atoi) and `lib/kprintf.c`
+  (`kprintf` screen, `klog` serial, `ksnprintf` buffer; %d %i %u %x %X %s %c %p, width and 0-pad).
+- Assembly (NASM) only where C cannot: boot entry, segment/descriptor loading, interrupt stubs.
+  Every .asm ends with `section .note.GNU-stack noalloc noexec nowrite progbits`.
+- One module = one `.c` in its folder + one `.h` in `include/<folder>/`. Include as `"drivers/vga.h"`.
+- Small, readable, commented code. `make clean && make` must have zero warnings.
+- Makefile finds sources recursively; objects go to `build/<path>.o`, deps via `-MMD -MP`.
+- Version string lives in `include/kernel/version.h`.
+- Every phase: build clean, headless boot test (+ sendkey for input features), DIVZERO panic still works,
+  update Status below, save `docs/screenshots/phaseN.png`, commit `Phase N: <summary>`.
+
+## Status
+- [x] Phase 1 — GRUB boot, VGA text driver, colors, scrolling, memory size
+- [x] Phase 2 — COM1 serial log, flat GDT (5 entries)
+- [x] Phase 3 — IDT, 32 exception stubs, red panic screen with registers
+- [x] Phase 3.5 — clean folder structure, recursive Makefile, kprintf/string lib, panic module
+- [ ] Phase 4 — PIC remap, IRQs, PIT 100 Hz + uptime clock, PS/2 keyboard (v0.4)
+- [ ] Phase 5 — shell (v0.5)
+- [ ] Phase 6 — memory map, page frame allocator, kmalloc/kfree (v0.6)
+- [ ] Phase 7 — snake (v0.7)
+- [ ] Phase 8 — RTC `time`, paging (v0.8, stretch)
+
+Current version: **v0.3**

@@ -1,6 +1,6 @@
 /* io.h - talk to hardware through I/O ports */
-#ifndef IO_H
-#define IO_H
+#ifndef ARCH_IO_H
+#define ARCH_IO_H
 #include <stdint.h>
 
 /* Send one byte to a hardware port */

@@ -1,6 +1,6 @@
 /* gdt.h - Global Descriptor Table */
-#ifndef GDT_H
-#define GDT_H
+#ifndef ARCH_GDT_H
+#define ARCH_GDT_H
 
 /* Segment selectors (byte offset of each entry in the table) */
 #define KERNEL_CODE_SEG 0x08
