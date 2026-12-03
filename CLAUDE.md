@@ -27,12 +27,12 @@ Headless test example:
 ## Layout
 ```
 boot/          boot.asm (Multiboot entry, stack), linker.ld
-arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
 drivers/       vga.c serial.c timer.c keyboard.c (rtc later)
 mm/            pmm.c heap.c (Phase 6)
 lib/           string.c kprintf.c
-shell/         shell.c commands.c (Phase 5)
+shell/         shell.c (line editing, history, parser) commands.c (command table)
 apps/          snake.c (Phase 7)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
 iso/boot/grub/ grub.cfg
@@ -59,6 +59,9 @@ docs/screenshots/  PNGs for the README
 - IRQ handlers are registered with `irq_install_handler(n, fn)`; `irq_handler()` sends the EOI after `fn`.
 - Keyboard: ring buffer filled by IRQ 1. `kbd_getchar()` blocks (hlt), `kbd_poll()` returns -1 if empty.
   Arrow keys come out as KEY_UP/DOWN/LEFT/RIGHT (0x80-0x83).
+- Shell: add a command = write `cmd_xxx(argc, argv)` in shell/commands.c + one line in the `commands` table.
+  Use `vga_set_fg()` (not `vga_set_color`) inside commands so the user's `color` background is kept.
+- `kernel/sysinfo.h`: facts collected at boot (Multiboot memory sizes) for commands to read.
 
 ## Status
 - [x] Phase 1 — GRUB boot, VGA text driver, colors, scrolling, memory size
@@ -66,9 +69,9 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 3 — IDT, 32 exception stubs, red panic screen with registers
 - [x] Phase 3.5 — clean folder structure, recursive Makefile, kprintf/string lib, panic module
 - [x] Phase 4 — PIC remap, IRQs, PIT 100 Hz + uptime clock, PS/2 keyboard (v0.4)
-- [ ] Phase 5 — shell (v0.5)
+- [x] Phase 5 — shell: prompt, line editing, history, command table (v0.5)
 - [ ] Phase 6 — memory map, page frame allocator, kmalloc/kfree (v0.6)
 - [ ] Phase 7 — snake (v0.7)
 - [ ] Phase 8 — RTC `time`, paging (v0.8, stretch)
 
-Current version: **v0.4**
+Current version: **v0.5**

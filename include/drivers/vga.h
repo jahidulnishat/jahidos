@@ -19,6 +19,7 @@ enum color {
 void    vga_set_color(enum color fg, enum color bg);
 uint8_t vga_get_color(void);
 void    vga_set_color_raw(uint8_t color);
+void    vga_set_fg(enum color fg);    /* change only the text color, keep the background */
 void    vga_clear(void);              /* clear the text area, cursor to top-left */
 void    vga_putc(char c);             /* handles \n, \r, \t and \b (backspace)    */
 void    vga_write(const char *s);

@@ -27,6 +27,7 @@ static void move_cursor(void) {
 void    vga_set_color(enum color fg, enum color bg) { cur_color = VGA_COLOR(fg, bg); }
 uint8_t vga_get_color(void)                         { return cur_color; }
 void    vga_set_color_raw(uint8_t color)            { cur_color = color; }
+void    vga_set_fg(enum color fg)                   { cur_color = (cur_color & 0xF0) | fg; }
 
 void vga_clear(void) {
     for (int i = top * VGA_WIDTH; i < VGA_WIDTH * VGA_HEIGHT; i++) VGA[i] = cell(' ', cur_color);

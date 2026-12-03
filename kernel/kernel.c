@@ -13,6 +13,10 @@
 #include "drivers/timer.h"
 #include "drivers/keyboard.h"
 #include "lib/kprintf.h"
+#include "kernel/sysinfo.h"
+#include "shell/shell.h"
+
+struct sysinfo sysinfo;
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -96,6 +100,8 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ok("Interrupts enabled");
 
     if (mbi->flags & MB_FLAG_MEM) {
+        sysinfo.mem_lower_kb = mbi->mem_lower;
+        sysinfo.mem_upper_kb = mbi->mem_upper;
         vga_set_color(LIGHT_GREEN, BLACK); kprintf("[ ok ] ");
         vga_set_color(LIGHT_GREY, BLACK);
         kprintf("Memory detected: %u MB\n", (mbi->mem_upper + 1024) / 1024);
@@ -104,20 +110,5 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
 
     run_crash_test();
 
-    /* Phase 4 demo: echo every key we get (the shell comes in Phase 5) */
-    vga_set_color(WHITE, BLACK);
-    kprintf("\nType something (arrows show as [UP] [DOWN] ...):\n> ");
-    for (;;) {
-        int c = kbd_getchar();
-        klog("key %d\n", c);
-        switch (c) {
-        case KEY_UP:    kprintf("[UP]");    break;
-        case KEY_DOWN:  kprintf("[DOWN]");  break;
-        case KEY_LEFT:  kprintf("[LEFT]");  break;
-        case KEY_RIGHT: kprintf("[RIGHT]"); break;
-        case KEY_ESC:   kprintf("[ESC]");   break;
-        case '\n':      kprintf("\n> ");    break;
-        default:        vga_putc((char)c);
-        }
-    }
+    shell_run();                          /* never returns */
 }
