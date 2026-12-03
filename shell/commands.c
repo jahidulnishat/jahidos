@@ -8,6 +8,7 @@
 #include "arch/reboot.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
+#include "apps/snake.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -167,6 +168,14 @@ static void cmd_panic(int argc, char **argv) {
     (void)c;
 }
 
+static void cmd_snake(int argc, char **argv) {
+    (void)argc; (void)argv;
+    snake_run();
+    vga_set_color_raw(shell_text_color());
+    vga_clear();
+    kprintf("Thanks for playing Snake!\n");
+}
+
 static void cmd_reboot(int argc, char **argv) {
     (void)argc; (void)argv;
     kprintf("Rebooting...\n");
@@ -185,6 +194,7 @@ static const struct command commands[] = {
     { "mem",    "[map]",     "memory: total / used / free",          cmd_mem    },
     { "memtest","",          "test the page allocator and kmalloc",  cmd_memtest},
     { "about",  "",          "about JahidOS",                        cmd_about  },
+    { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
     { "panic",  "[ud2]",     "crash on purpose (test the panic screen)", cmd_panic },
     { "reboot", "",          "restart the computer",                 cmd_reboot },
 };
