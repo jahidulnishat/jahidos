@@ -1,19 +1,20 @@
 /* vga.c - VGA text mode driver.
  * The screen is an 80x25 array of 16-bit cells at address 0xB8000:
  * low byte = character, high byte = color (4 bits bg, 4 bits fg).
+ *
+ * Optionally row 0 is a status bar (title + clock). Then normal text
+ * lives in rows 1-24 and scrolling never touches the bar.
  */
-#include <stddef.h>
 #include "drivers/vga.h"
 #include "arch/io.h"
 
-#define VGA_WIDTH  80
-#define VGA_HEIGHT 25
 static volatile uint16_t *const VGA = (uint16_t *)0xB8000;
 
-static size_t row, col;
-static uint8_t cur_color = LIGHT_GREY | BLACK << 4;
+static int row, col;
+static int top = 0;                    /* first text row: 0, or 1 with status bar */
+static uint8_t cur_color = VGA_COLOR(LIGHT_GREY, BLACK);
 
-static inline uint16_t vga_entry(char c, uint8_t color) {
+static inline uint16_t cell(char c, uint8_t color) {
     return (uint16_t)(uint8_t)c | (uint16_t)color << 8;
 }
 
@@ -23,24 +24,34 @@ static void move_cursor(void) {
     outb(0x3D4, 0x0E); outb(0x3D5, (uint8_t)(pos >> 8));
 }
 
-void vga_set_color(enum color fg, enum color bg) { cur_color = fg | bg << 4; }
+void    vga_set_color(enum color fg, enum color bg) { cur_color = VGA_COLOR(fg, bg); }
+uint8_t vga_get_color(void)                         { return cur_color; }
+void    vga_set_color_raw(uint8_t color)            { cur_color = color; }
 
 void vga_clear(void) {
-    for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) VGA[i] = vga_entry(' ', cur_color);
-    row = col = 0;
+    for (int i = top * VGA_WIDTH; i < VGA_WIDTH * VGA_HEIGHT; i++) VGA[i] = cell(' ', cur_color);
+    row = top; col = 0;
     move_cursor();
 }
 
 static void scroll(void) {
-    for (size_t i = 0; i < VGA_WIDTH * (VGA_HEIGHT - 1); i++) VGA[i] = VGA[i + VGA_WIDTH];
-    for (size_t x = 0; x < VGA_WIDTH; x++) VGA[(VGA_HEIGHT - 1) * VGA_WIDTH + x] = vga_entry(' ', cur_color);
+    for (int i = top * VGA_WIDTH; i < VGA_WIDTH * (VGA_HEIGHT - 1); i++) VGA[i] = VGA[i + VGA_WIDTH];
+    for (int x = 0; x < VGA_WIDTH; x++) VGA[(VGA_HEIGHT - 1) * VGA_WIDTH + x] = cell(' ', cur_color);
     row = VGA_HEIGHT - 1;
 }
 
 void vga_putc(char c) {
-    if (c == '\n') { col = 0; row++; }
-    else {
-        VGA[row * VGA_WIDTH + col] = vga_entry(c, cur_color);
+    switch (c) {
+    case '\n': col = 0; row++; break;
+    case '\r': col = 0; break;
+    case '\t': do vga_putc(' '); while (col % 4); return;
+    case '\b':                                 /* step back and erase */
+        if (col > 0) col--;
+        else if (row > top) { row--; col = VGA_WIDTH - 1; }
+        VGA[row * VGA_WIDTH + col] = cell(' ', cur_color);
+        break;
+    default:
+        VGA[row * VGA_WIDTH + col] = cell(c, cur_color);
         if (++col == VGA_WIDTH) { col = 0; row++; }
     }
     if (row == VGA_HEIGHT) scroll();
@@ -49,16 +60,26 @@ void vga_putc(char c) {
 
 void vga_write(const char *s) { while (*s) vga_putc(*s++); }
 
-void vga_write_num(uint32_t n, int base) {
-    char buf[33]; int i = 0;
-    const char *digits = "0123456789ABCDEF";
-    if (n == 0) { vga_putc('0'); return; }
-    while (n) { buf[i++] = digits[n % base]; n /= base; }
-    while (i--) vga_putc(buf[i]);
+void vga_put_at(int x, int y, char c, uint8_t color) {
+    if (x >= 0 && x < VGA_WIDTH && y >= 0 && y < VGA_HEIGHT)
+        VGA[y * VGA_WIDTH + x] = cell(c, color);
 }
 
-void vga_write_hex(uint32_t n) {
-    const char *d = "0123456789ABCDEF";
-    vga_write("0x");
-    for (int i = 28; i >= 0; i -= 4) vga_putc(d[(n >> i) & 0xF]);
+void vga_write_at(int x, int y, const char *s, uint8_t color) {
+    while (*s) vga_put_at(x++, y, *s++, color);
 }
+
+void vga_cursor_visible(int on) {
+    outb(0x3D4, 0x0A);                       /* cursor start register     */
+    outb(0x3D5, on ? 0x0E : 0x20);           /* bit 5 = hide the cursor   */
+    if (on) { outb(0x3D4, 0x0B); outb(0x3D5, 0x0F); }   /* underline shape */
+}
+
+void vga_status_bar(const char *title) {
+    top = 1;
+    for (int x = 0; x < VGA_WIDTH; x++) vga_put_at(x, 0, ' ', VGA_STATUS_COLOR);
+    vga_write_at(1, 0, title, VGA_STATUS_COLOR);
+    if (row < top) { row = top; col = 0; move_cursor(); }
+}
+
+void vga_status_bar_off(void) { top = 0; }

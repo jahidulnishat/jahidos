@@ -9,6 +9,9 @@
 #include "drivers/serial.h"
 #include "arch/gdt.h"
 #include "arch/idt.h"
+#include "arch/irq.h"
+#include "drivers/timer.h"
+#include "drivers/keyboard.h"
 #include "lib/kprintf.h"
 
 /* Print a status line on screen AND in the serial log */
@@ -60,6 +63,7 @@ static void banner(void) {
 void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     vga_set_color(LIGHT_GREY, BLACK);
     vga_clear();
+    vga_status_bar("JahidOS v" JAHIDOS_VERSION);
     int serial_ok = (serial_init() == 0);
     klog("\n=== JahidOS v%s serial log ===\n", JAHIDOS_VERSION);
 
@@ -82,6 +86,15 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     idt_init();
     ok("IDT loaded (32 exception handlers)");
 
+    irq_init();
+    ok("PIC remapped (IRQ 0-15 -> interrupts 32-47)");
+    timer_init();
+    ok("PIT timer at 100 Hz");
+    keyboard_init();
+    ok("PS/2 keyboard");
+    interrupts_enable();
+    ok("Interrupts enabled");
+
     if (mbi->flags & MB_FLAG_MEM) {
         vga_set_color(LIGHT_GREEN, BLACK); kprintf("[ ok ] ");
         vga_set_color(LIGHT_GREY, BLACK);
@@ -91,8 +104,20 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
 
     run_crash_test();
 
-    vga_set_color(DARK_GREY, BLACK);
-    kprintf("\nNext up: PIC, timer and keyboard (Phase 4)\n");
+    /* Phase 4 demo: echo every key we get (the shell comes in Phase 5) */
     vga_set_color(WHITE, BLACK);
-    kprintf("\n> ");
+    kprintf("\nType something (arrows show as [UP] [DOWN] ...):\n> ");
+    for (;;) {
+        int c = kbd_getchar();
+        klog("key %d\n", c);
+        switch (c) {
+        case KEY_UP:    kprintf("[UP]");    break;
+        case KEY_DOWN:  kprintf("[DOWN]");  break;
+        case KEY_LEFT:  kprintf("[LEFT]");  break;
+        case KEY_RIGHT: kprintf("[RIGHT]"); break;
+        case KEY_ESC:   kprintf("[ESC]");   break;
+        case '\n':      kprintf("\n> ");    break;
+        default:        vga_putc((char)c);
+        }
+    }
 }

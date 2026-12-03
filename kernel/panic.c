@@ -11,6 +11,8 @@ static __attribute__((noreturn)) void halt_forever(void) {
 }
 
 static void panic_header(const char *title, const char *detail) {
+    __asm__ volatile ("cli");                  /* no more interrupts: nothing may draw over us */
+    vga_status_bar_off();                      /* use the whole screen */
     klog("\n!!! KERNEL PANIC: %s\n", detail);
     vga_set_color(WHITE, RED);
     vga_clear();

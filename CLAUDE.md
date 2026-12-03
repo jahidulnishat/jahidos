@@ -27,9 +27,9 @@ Headless test example:
 ## Layout
 ```
 boot/          boot.asm (Multiboot entry, stack), linker.ld
-arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm (irq/pic: Phase 4)
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
-drivers/       vga.c serial.c (timer, keyboard, rtc later)
+drivers/       vga.c serial.c timer.c keyboard.c (rtc later)
 mm/            pmm.c heap.c (Phase 6)
 lib/           string.c kprintf.c
 shell/         shell.c commands.c (Phase 5)
@@ -53,15 +53,22 @@ docs/screenshots/  PNGs for the README
 - Every phase: build clean, headless boot test (+ sendkey for input features), DIVZERO panic still works,
   update Status below, save `docs/screenshots/phaseN.png`, commit `Phase N: <summary>`.
 
+## Design notes
+- Screen row 0 is a status bar (title left, uptime clock right, redrawn by the timer IRQ once per second).
+  Normal text scrolls in rows 1-24. The panic screen turns the bar off (and does `cli` first).
+- IRQ handlers are registered with `irq_install_handler(n, fn)`; `irq_handler()` sends the EOI after `fn`.
+- Keyboard: ring buffer filled by IRQ 1. `kbd_getchar()` blocks (hlt), `kbd_poll()` returns -1 if empty.
+  Arrow keys come out as KEY_UP/DOWN/LEFT/RIGHT (0x80-0x83).
+
 ## Status
 - [x] Phase 1 — GRUB boot, VGA text driver, colors, scrolling, memory size
 - [x] Phase 2 — COM1 serial log, flat GDT (5 entries)
 - [x] Phase 3 — IDT, 32 exception stubs, red panic screen with registers
 - [x] Phase 3.5 — clean folder structure, recursive Makefile, kprintf/string lib, panic module
-- [ ] Phase 4 — PIC remap, IRQs, PIT 100 Hz + uptime clock, PS/2 keyboard (v0.4)
+- [x] Phase 4 — PIC remap, IRQs, PIT 100 Hz + uptime clock, PS/2 keyboard (v0.4)
 - [ ] Phase 5 — shell (v0.5)
 - [ ] Phase 6 — memory map, page frame allocator, kmalloc/kfree (v0.6)
 - [ ] Phase 7 — snake (v0.7)
 - [ ] Phase 8 — RTC `time`, paging (v0.8, stretch)
 
-Current version: **v0.3**
+Current version: **v0.4**
