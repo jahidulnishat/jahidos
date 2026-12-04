@@ -22,6 +22,8 @@
 #include "net/net.h"
 #include "net/dns.h"
 #include "net/tcp.h"
+#include "kernel/ugfx.h"
+#include "drivers/mouse.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
 
@@ -301,6 +303,25 @@ static int32_t sys_sclose(uint32_t sd) {
     return r < 0 ? tcp_errno(r) : 0;
 }
 
+/* Mouse and keyboard for programs that draw (they cannot block in read):
+ * only the foreground program gets the keys. */
+static int32_t sys_mouse(uint32_t m) {
+    if (!paging_user_can_write(m, sizeof(struct mouseinfo))) return EFAULT;
+    struct mouseinfo *mi = (struct mouseinfo *)m;
+    int x, y, b;
+    mouse_get(&x, &y, &b);
+    mi->x = x;
+    mi->y = y;
+    mi->buttons = b;
+    return 0;
+}
+
+static int32_t sys_getkey(void) {
+    if (!process_is_foreground()) return 0;
+    int c = kbd_poll();
+    return c < 0 ? 0 : c;
+}
+
 void syscall_handler(struct registers *r) {
     /* int 0x80 is an interrupt gate (IF=0). System calls may take a while
      * (disk), so let the timer and keyboard in: the kernel is preemptible. */
@@ -331,6 +352,10 @@ void syscall_handler(struct registers *r) {
     case SYS_SEND:    ret = sys_send(r->ebx, r->ecx, r->edx);          break;
     case SYS_RECV:    ret = sys_recv(r->ebx, r->ecx, r->edx);          break;
     case SYS_SCLOSE:  ret = sys_sclose(r->ebx);                        break;
+    case SYS_GFX_OPEN:  ret = ugfx_open((int)r->ebx, (int)r->ecx, (struct gfxinfo *)r->edx); break;
+    case SYS_GFX_CLOSE: ret = ugfx_close();                            break;
+    case SYS_MOUSE:   ret = sys_mouse(r->ebx);                         break;
+    case SYS_GETKEY:  ret = sys_getkey();                              break;
     default:          ret = ENOSYS;
     }
     r->eax = (uint32_t)ret;              /* popa in isr_common puts it back in EAX */

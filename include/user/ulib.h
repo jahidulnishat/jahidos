@@ -34,6 +34,10 @@ int32_t  sys_connect(uint32_t ip, uint16_t port);       /* TCP: socket number */
 int32_t  sys_send(int sd, const void *buf, uint32_t len);
 int32_t  sys_recv(int sd, void *buf, uint32_t len);     /* 0 = the other side closed */
 int32_t  sys_sclose(int sd);
+int32_t  sys_gfx_open(int w, int h, struct gfxinfo *info);   /* graphics mode; the screen is mapped for you */
+int32_t  sys_gfx_close(void);                    /* back to text (exit does it too) */
+int32_t  sys_mouse(struct mouseinfo *m);
+int32_t  sys_getkey(void);                       /* 0 = no key waiting */
 
 /* ---- memory: a heap on top of sbrk (pages arrive on first touch) ---- */
 void    *malloc(size_t size);       /* 16-byte aligned, 0 if out of memory */

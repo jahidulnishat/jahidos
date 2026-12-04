@@ -16,6 +16,7 @@
  * (kernel/file.c). exit() saves and closes them; a killed or crashed
  * process loses its unsaved changes.
  */
+#include "kernel/ugfx.h"
 #include "kernel/process.h"
 #include "kernel/task.h"
 #include "drivers/keyboard.h"
@@ -80,7 +81,9 @@ static void reclaim(struct process *p) {
 
 /* on_exit hook: runs when the task exits, crashes or is killed */
 static void on_exit(void *arg) {
-    ((struct process *)arg)->done = 1;
+    struct process *p = arg;
+    ugfx_task_ended(p->task_id);                 /* it had the screen: text mode again */
+    p->done = 1;
 }
 
 /* First code of the new task (ring 0): enter the address space, jump to ring 3 */

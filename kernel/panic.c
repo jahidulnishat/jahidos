@@ -4,6 +4,7 @@
  */
 #include "kernel/panic.h"
 #include "drivers/vga.h"
+#include "drivers/gfx.h"
 #include "lib/kprintf.h"
 
 static __attribute__((noreturn)) void halt_forever(void) {
@@ -13,6 +14,7 @@ static __attribute__((noreturn)) void halt_forever(void) {
 static void panic_header(const char *title, const char *detail) {
     __asm__ volatile ("cli");                  /* no more interrupts: nothing may draw over us */
     console_panic();                           /* never wait for the console lock now */
+    if (gfx_active()) gfx_leave();             /* a program was drawing: show the text screen */
     vga_status_bar_off();                      /* use the whole screen */
     klog("\n!!! KERNEL PANIC: %s\n", detail);
     vga_set_color(WHITE, RED);

@@ -8,6 +8,7 @@
 #define PAGE_WRITE   0x2
 #define PAGE_USER    0x4
 #define PAGE_NOCACHE 0x10                   /* device memory: no caching */
+#define PAGE_DEVICE  0x200                  /* (a bit free for the OS) not RAM: never pmm_free it */
 
 void      paging_init(void);                /* call after pmm_init */
 int       paging_enabled(void);

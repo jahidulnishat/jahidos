@@ -22,6 +22,7 @@
 #include "arch/io.h"
 #include "arch/paging.h"
 #include "lib/string.h"
+#include "drivers/vga.h"
 
 #define BGA_INDEX       0x1CE
 #define BGA_DATA        0x1CF
@@ -41,6 +42,7 @@
 #define FB_MAP_SIZE     (8 * 1024 * 1024)
 
 static uint8_t *fb_base;          /* mapped video memory (0 = not mapped yet) */
+static uint32_t fb_phys;          /* its physical address (PCI BAR 0) */
 static uint32_t *screen;          /* the visible picture: fb_base + Y offset */
 static int width, height, y_offset;
 static uint8_t font[256][16];
@@ -89,16 +91,18 @@ int gfx_available(void) {
 }
 
 int gfx_enter(int w, int h) {
-    if (!gfx_available() || w <= 0 || h <= 0 || w > 1280 || h > 1024) return 0;
+    if (screen || !gfx_available() || w <= 0 || h <= 0 || w > 1280 || h > 1024) return 0;
     if (!fb_base) {
         struct pci_device d;
         if (!pci_find(0x1234, 0x1111, &d)) return 0;
-        fb_base = paging_map_mmio(pci_bar(&d, 0), FB_MAP_SIZE);
+        fb_phys = pci_bar(&d, 0);
+        fb_base = paging_map_mmio(fb_phys, FB_MAP_SIZE);
         if (!fb_base) return 0;
     }
     y_offset = (TEXT_VRAM + w * 4 - 1) / (w * 4);          /* first line after the text area */
     if ((uint32_t)(y_offset + h) * (uint32_t)w * 4 > FB_MAP_SIZE) return 0;
 
+    vga_use_shadow(1);                                     /* text output keeps going, out of sight */
     vga_save();
     bga_write(BGA_REG_ENABLE, 0);                          /* registers may change only when off */
     bga_write(BGA_REG_XRES, (uint16_t)w);
@@ -118,10 +122,14 @@ void gfx_leave(void) {
     if (!screen) return;
     bga_write(BGA_REG_ENABLE, 0);
     vga_restore();                                         /* the VGA text mode shows again */
+    vga_use_shadow(0);                                     /* with what was printed meanwhile */
     screen = 0;
 }
 
 int gfx_width(void)  { return width; }
+int gfx_active(void) { return screen != 0; }
+uint32_t gfx_screen_phys(void) { return fb_phys + (uint32_t)y_offset * (uint32_t)width * 4; }
+void gfx_font_copy(uint8_t *dst) { memcpy(dst, font, sizeof font); }
 int gfx_height(void) { return height; }
 
 void gfx_pixel(int x, int y, uint32_t color) {

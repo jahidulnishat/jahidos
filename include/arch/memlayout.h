@@ -22,6 +22,7 @@
 #define USER_SPACE_END   KERNEL_BASE
 #define USER_STACK_TOP   USER_SPACE_END     /* user stacks grow down from here */
 #define USER_STACK_MAX   (1024 * 1024)      /* ... on demand, up to 1 MB */
+#define USER_FB_BASE     0x30000000u        /* the screen, for a program in graphics mode */
 
 /* physical address <-> kernel pointer */
 #define P2V(a) ((void *)((uint32_t)(a) + KERNEL_BASE))

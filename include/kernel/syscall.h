@@ -32,12 +32,33 @@
 #define SYS_SEND    21    /* send(socket, buffer, length)        bytes sent       */
 #define SYS_RECV    22    /* recv(socket, buffer, length)        bytes, 0 = closed by the other side */
 #define SYS_SCLOSE  23    /* sclose(socket)                      0               */
-#define SYS_COUNT   24
+#define SYS_GFX_OPEN  24  /* gfx_open(width, height, &gfxinfo): graphics mode, screen mapped for me */
+#define SYS_GFX_CLOSE 25  /* gfx_close(): back to the text screen   0           */
+#define SYS_MOUSE   26    /* mouse(&mouseinfo): pointer + buttons, never waits    */
+#define SYS_GETKEY  27    /* getkey(): a key if one is waiting, else 0 (never waits) */
+#define SYS_COUNT   28
 
 #define MAX_SOCKETS 4     /* open TCP connections per process */
 
 /* spawn() flags */
 #define SPAWN_BACKGROUND 1   /* do not wait for it (like `prog &`); wait() is not allowed */
+
+/* What gfx_open() fills in. Pixels are 0x00RRGGBB; pixel (x, y) is at
+ * pixels + y * pitch + x * 4. The memory is the real screen. */
+struct gfxinfo {
+    uint32_t width, height, pitch;
+    uint32_t pixels;          /* address of pixel (0, 0) in the program's memory */
+    uint8_t  font[256 * 16];  /* the 8x16 VGA font: 16 rows of 8 bits per character */
+};
+
+/* What mouse() fills in */
+struct mouseinfo {
+    int32_t x, y;             /* pointer position, inside the graphics screen */
+    int32_t buttons;          /* bit 0 left, bit 1 right, bit 2 middle */
+};
+#define BUTTON_LEFT   1
+#define BUTTON_RIGHT  2
+#define BUTTON_MIDDLE 4
 
 /* Exit codes the kernel chooses */
 #define EXIT_CRASHED (-1)    /* killed by a CPU exception */
@@ -79,12 +100,13 @@ struct dirinfo {
 #define EFBIG       (-14) /* file too big */
 #define ENAME       (-15) /* bad name or path too long */
 #define ENOEXEC     (-16) /* not a valid program (ELF) */
-#define EBUSY       (-17) /* no free process slot */
+#define EBUSY       (-17) /* busy: no free process slot, screen in use */
 #define ENETUNREACH (-18) /* no network / no route */
 #define ECONNREFUSED (-19)
 #define ETIMEDOUT   (-20)
 #define EINTR       (-21) /* interrupted (Ctrl+C) */
 #define ENOTCONN    (-22)
+#define ENODEV      (-23) /* no such device (e.g. no graphics card) */
 
 #ifndef USER_CODE
 #include "arch/idt.h"

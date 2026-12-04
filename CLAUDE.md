@@ -31,15 +31,15 @@ boot/          boot.asm (Multiboot entry, stack), linker.ld
 arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c tss.c switch.asm usermode.asm
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler), sync.c (mutex, semaphore),
                syscall.c (int 0x80), process.c (user programs), file.c (open files), elf.c (ELF loader),
-               modules.c (GRUB modules)
-drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics) e1000.c (NIC)
+               modules.c (GRUB modules), ugfx.c (framebuffer for user programs)
+drivers/       vga.c serial.c timer.c keyboard.c mouse.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics) e1000.c (NIC)
 net/           net.c (core, Ethernet, net task) arp.c ipv4.c (IP+ICMP) udp.c dhcp.c dns.c tcp.c (TCP client)
 fs/            fat.c (FAT16: subdirectories, VFAT long names) path.c (path_resolve, path_basename)
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, "quoted" args, parser) commands.c (command table, 2-column help)
                fs_commands.c (cwd + ls cd pwd mkdir cat write cp rm df)
-user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c wget.c vmtest.c hello.c count.c busy.c files.c fstest.c
+user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c wget.c desktop.c vmtest.c hello.c count.c busy.c files.c fstest.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`), synctest.c, gfxdemo.c (`gfx`)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
@@ -142,6 +142,15 @@ docs/screenshots/  PNGs for the README
   SYS_SEND 21, SYS_RECV 22 (30 s timeout), SYS_SCLOSE 23; max 4 per process (`process.c` sockets[]),
   closed with FIN on exit, released (no FIN) on kill. `user/wget.c` = HTTP/1.0 GET, no https.
   QEMU slirp ACKs our data itself: a remote server that is slow shows up as silence after that ACK.
+- User graphics (Phase 21, `kernel/ugfx.c`): SYS_GFX_OPEN 24 (w, h, &gfxinfo) = gfx_enter + map the visible
+  picture at USER_FB_BASE 0x30000000 with PAGE_DEVICE (0x200, an OS bit: paging never pmm_frees such pages)
+  + copy the font; one owner at a time (EBUSY). SYS_GFX_CLOSE 25; the process's on_exit hook calls
+  `ugfx_task_ended` (exit, Ctrl+C, kill, crash). SYS_MOUSE 26, SYS_GETKEY 27 (non-blocking, foreground only).
+  While graphics is on, vga.c writes into a shadow buffer (`vga_use_shadow`), copied back on gfx_leave;
+  panic leaves graphics first. Mouse (`drivers/mouse.c`): 8042 aux port, 0xD4 prefix, 0xF6 + 0xF4, IRQ 12,
+  packets resynced on bit 3; the keyboard IRQ skips bytes with status bit 5 (mouse data).
+  `user/desktop.c`: window manager in one program, back buffer + rep movsl to the screen, ~20 ms per frame.
+  Test the mouse headless with `mon:mouse_move dx dy` / `mon:mouse_button 1|0` (pointer starts at 400,300).
 - Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
   `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes;
   `NETDUMP=x.pcap` records all network packets.
@@ -190,5 +199,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 18 — PCI scan (`lspci`), BGA 800x600x32 framebuffer, VGA font, `gfx` demo with Mandelbrot, back to text mode (v0.18)
 - [x] Phase 19 — e1000 driver, Ethernet/ARP/IPv4/ICMP/UDP, DHCP at boot, DNS, ifconfig dhcp ping host arp (v0.19)
 - [x] Phase 20 — TCP client (handshake, retransmit, window, FIN/RST), socket syscalls, `wget` HTTP client (v0.20)
+- [x] Phase 21 — PS/2 mouse, framebuffer mapped into user programs, `desktop` window system (v0.21)
 
-Current version: **v0.20**
+Current version: **v0.21**

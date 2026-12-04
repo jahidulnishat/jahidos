@@ -54,6 +54,7 @@ static void push(uint8_t c) {
 
 static void keyboard_irq(struct registers *r) {
     (void)r;
+    if ((inb(KBD_STATUS) & 0x21) == 0x21) return;   /* a mouse byte: IRQ 12 will read it */
     uint8_t sc = inb(KBD_DATA);
 
     if (sc == SC_EXTENDED) { extended = 1; return; }

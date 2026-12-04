@@ -40,6 +40,10 @@ int32_t  sys_connect(uint32_t ip, uint16_t port)  { return syscall(SYS_CONNECT, 
 int32_t  sys_send(int sd, const void *buf, uint32_t len) { return syscall(SYS_SEND, (uint32_t)sd, (uint32_t)buf, len); }
 int32_t  sys_recv(int sd, void *buf, uint32_t len) { return syscall(SYS_RECV, (uint32_t)sd, (uint32_t)buf, len); }
 int32_t  sys_sclose(int sd)                     { return syscall(SYS_SCLOSE, (uint32_t)sd, 0, 0); }
+int32_t  sys_gfx_open(int w, int h, struct gfxinfo *info) { return syscall(SYS_GFX_OPEN, (uint32_t)w, (uint32_t)h, (uint32_t)info); }
+int32_t  sys_gfx_close(void)                    { return syscall(SYS_GFX_CLOSE, 0, 0, 0); }
+int32_t  sys_mouse(struct mouseinfo *m)         { return syscall(SYS_MOUSE, (uint32_t)m, 0, 0); }
+int32_t  sys_getkey(void)                       { return syscall(SYS_GETKEY, 0, 0, 0); }
 
 void sys_exit(int code) {
     syscall(SYS_EXIT, (uint32_t)code, 0, 0);
@@ -209,8 +213,9 @@ const char *strerror(int32_t err) {
         "too many open files", "invalid argument", "out of memory",
         "no such file or directory", "already exists", "not a directory",
         "is a directory", "directory not empty", "no space left",
-        "I/O error", "file too big", "bad name", "not a program", "no free process slot",
+        "I/O error", "file too big", "bad name", "not a program", "busy",
         "network unreachable", "connection refused", "timed out", "interrupted", "not connected",
+        "no such device",
     };
     if (err > 0 || -err >= (int32_t)(sizeof names / sizeof names[0])) return "unknown error";
     return names[-err];

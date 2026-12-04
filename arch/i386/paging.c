@@ -161,7 +161,7 @@ void paging_unmap_user(uint32_t *dir, uint32_t virt) {
     if (virt < USER_SPACE_START || virt >= USER_SPACE_END) return;
     uint32_t *e = pte(dir, virt);
     if (!e || !(*e & PAGE_PRESENT)) return;
-    pmm_free_frame(*e & ~0xFFF);
+    if (!(*e & PAGE_DEVICE)) pmm_free_frame(*e & ~0xFFF);   /* video memory is not ours to free */
     *e = 0;
     if (dir == paging_current_directory())
         __asm__ volatile ("invlpg (%0)" : : "r"(virt) : "memory");
@@ -178,7 +178,8 @@ uint32_t paging_user_pages(uint32_t *dir) {
     for (int di = 0; di < USER_PDE_END; di++) {
         if (!(dir[di] & PAGE_PRESENT)) continue;
         uint32_t *table = table_of(dir[di]);
-        for (int ti = 0; ti < ENTRIES; ti++) if (table[ti] & PAGE_PRESENT) n++;
+        for (int ti = 0; ti < ENTRIES; ti++)
+            if ((table[ti] & (PAGE_PRESENT | PAGE_DEVICE)) == PAGE_PRESENT) n++;
     }
     return n;
 }
@@ -190,7 +191,7 @@ void paging_destroy_directory(uint32_t *dir) {
         if (!(dir[di] & PAGE_PRESENT)) continue;
         uint32_t *table = table_of(dir[di]);
         for (int ti = 0; ti < ENTRIES; ti++)
-            if (table[ti] & PAGE_PRESENT) pmm_free_frame(table[ti] & ~0xFFF);
+            if ((table[ti] & (PAGE_PRESENT | PAGE_DEVICE)) == PAGE_PRESENT) pmm_free_frame(table[ti] & ~0xFFF);
         pmm_free_frame(V2P(table));
     }
     pmm_free_frame(V2P(dir));

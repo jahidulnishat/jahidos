@@ -5,8 +5,8 @@ A small hobby operating system for 32-bit x86 PCs, written from scratch in C, wi
 It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard disk directly. It manages its
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
-reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode, a network stack with TCP that can download web pages (`wget`), and a Snake game. It has no
-libc and no outside code: about 8,700 lines in total.
+reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode with a mouse and a small window system (`run desktop`), a network stack with TCP that can download web pages (`wget`), and a Snake game. It has no
+libc and no outside code: about 9,400 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -19,6 +19,7 @@ libc and no outside code: about 8,700 lines in total.
   - VGA text mode with colors, scrolling, and a status bar with a live uptime clock
   - PIT timer at 100 Hz
   - PS/2 keyboard (scancode set 1, Shift, Caps Lock, arrow keys, ring buffer)
+  - PS/2 mouse (IRQ 12, 3-byte packets)
   - CMOS real-time clock
   - COM1 serial port for debug logs
   - IDE/ATA hard disk (PIO, LBA28)
@@ -38,11 +39,17 @@ libc and no outside code: about 8,700 lines in total.
 - **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
 - **FAT16 filesystem** with subdirectories and long file names (VFAT): `ls`, `cd`, `mkdir`, `cat`, `write`, `cp`, `rm`, `df`, and `run` loads programs from `/bin`. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
 - **Network stack**: Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client (gets its address, gateway and DNS server at boot) a DNS client and a TCP client (handshake, retransmission, receive window, FIN/RST). `ping example.com` really reaches the internet through QEMU's NAT, and user programs get sockets through system calls (`resolve`, `connect`, `send`, `recv`, `sclose`): `run wget example.com` fetches a web page over HTTP.
+- **Graphics for user programs**: `gfx_open` switches to 800x600 and maps the video memory straight into the calling process, so a ring-3 program draws by writing pixels. `mouse` and `getkey` read the mouse and the keyboard without waiting. Exit, Ctrl+C or a crash switch back to the text screen, and text printed meanwhile is kept.
+- **Desktop** (`run desktop`): a window system written as a user program. Windows can be dragged, raised, closed and reopened from a taskbar. It has a Paint program, Notes you can type into, a clock with a bouncing ball, and a mouse pointer. Every frame is drawn in a back buffer first, so nothing flickers.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
 
 ## Screenshots
+
+| Desktop with windows and a mouse (`run desktop`) | |
+|---|---|
+| ![desktop](docs/screenshots/phase21.png) | A ring-3 program that owns the screen: the kernel mapped the framebuffer into it and passes on the mouse (PS/2, IRQ 12) and the keyboard. |
 
 | HTTP over TCP (`run wget`) | Network (`ifconfig`, `ping`, `host`) |
 |---|---|
@@ -103,7 +110,7 @@ libc and no outside code: about 8,700 lines in total.
 | `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
 | `write <file> <text>` | create or replace a file with the text |
 | `cp <from> <to>` / `rm <path>` | copy a file (into a directory too) / delete a file or an empty directory |
-| `run <program> [args] [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Ctrl+C stops a foreground program. Try `run sh` for the user shell. Programs: `sh`, `ls`, `cat`, `echo`, `mkdir`, `rm`, `guess`, `wget`, `vmtest`, `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
+| `run <program> [args] [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Ctrl+C stops a foreground program. Try `run sh` for the user shell. Programs: `sh`, `ls`, `cat`, `echo`, `mkdir`, `rm`, `guess`, `wget`, `desktop`, `vmtest`, `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
 | `help [command]` | all commands, or how to use one |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
@@ -161,8 +168,8 @@ jahidos/
 │                    tss.c, gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
 ├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
 │                    sync.c (mutex, semaphore), syscall.c (int 0x80), process.c (processes),
-│                    file.c (open files), elf.c (ELF loader), modules.c
-├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk),
+│                    file.c (open files), elf.c (ELF loader), modules.c, ugfx.c (screen for programs)
+├── drivers/         vga.c, serial.c, timer.c, keyboard.c, mouse.c, rtc.c, ata.c (hard disk),
 │                    pci.c, gfx.c (graphics mode), e1000.c (network card)
 ├── net/             net.c (Ethernet, network task), arp.c, ipv4.c (IP + ICMP), udp.c, dhcp.c, dns.c, tcp.c
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
@@ -170,7 +177,7 @@ jahidos/
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table), fs_commands.c
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
-│                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c, wget.c, vmtest.c,
+│                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c, wget.c, desktop.c, vmtest.c,
 │                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
 ├── apps/            snake.c, demos.c (demo tasks), synctest.c, gfxdemo.c
 ├── include/         one header per module, same folders as the sources
@@ -212,7 +219,7 @@ jahidos/
 - [x] Phase 18: graphics mode with a linear framebuffer (Bochs/QEMU adapter found over PCI)
 - [x] Phase 19: network stack: e1000 driver, ARP, IPv4, ICMP (`ping`), UDP, DHCP, DNS
 - [x] Phase 20: TCP, socket system calls, and `wget` (an HTTP client)
-- [ ] Graphics for user programs (map the framebuffer into a process), a mouse driver and windows
+- [x] Phase 21: graphics for user programs, a PS/2 mouse driver, and a desktop with windows
 - [ ] Multiple CPUs (SMP)
 
 ## Author

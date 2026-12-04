@@ -28,6 +28,8 @@ void    vga_write(const char *s);
 void vga_put_at(int x, int y, char c, uint8_t color);
 void vga_write_at(int x, int y, const char *s, uint8_t color);
 void vga_cursor_visible(int on);
+/* 1: text goes to a hidden copy (graphics mode is on); 0: show it again */
+void vga_use_shadow(int on);
 
 /* ---- status bar: row 0 is reserved, text scrolls in rows 1-24 ---- */
 #define VGA_STATUS_COLOR VGA_COLOR(BLACK, LIGHT_GREY)

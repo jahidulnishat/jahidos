@@ -10,7 +10,11 @@
 #include "arch/io.h"
 #include "arch/irq.h"
 
-static volatile uint16_t *const VGA = (uint16_t *)(KERNEL_BASE + 0xB8000);   /* physical 0xB8000 */
+static volatile uint16_t *const TEXT_MEM = (uint16_t *)(KERNEL_BASE + 0xB8000);   /* physical 0xB8000 */
+/* Where we draw: the real text memory, or (while the screen shows graphics,
+ * where 0xB8000 does not reach the text any more) a shadow copy */
+static uint16_t shadow[VGA_WIDTH * VGA_HEIGHT];
+static volatile uint16_t *VGA = (uint16_t *)(KERNEL_BASE + 0xB8000);
 
 static int row, col;
 static int top = 0;                    /* first text row: 0, or 1 with status bar */
@@ -21,9 +25,23 @@ static inline uint16_t cell(char c, uint8_t color) {
 }
 
 static void move_cursor(void) {
+    if (VGA == shadow) return;
     uint16_t pos = row * VGA_WIDTH + col;
     outb(0x3D4, 0x0F); outb(0x3D5, (uint8_t)(pos & 0xFF));
     outb(0x3D4, 0x0E); outb(0x3D5, (uint8_t)(pos >> 8));
+}
+
+void vga_use_shadow(int on) {
+    uint32_t flags = irq_save();
+    if (on && VGA != shadow) {
+        for (int i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) shadow[i] = TEXT_MEM[i];
+        VGA = shadow;
+    } else if (!on && VGA == shadow) {
+        for (int i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) TEXT_MEM[i] = shadow[i];
+        VGA = TEXT_MEM;
+        move_cursor();
+    }
+    irq_restore(flags);
 }
 
 void    vga_set_color(enum color fg, enum color bg) { cur_color = VGA_COLOR(fg, bg); }

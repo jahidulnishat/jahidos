@@ -15,6 +15,7 @@
 #include "arch/idt.h"
 #include "arch/irq.h"
 #include "drivers/timer.h"
+#include "drivers/mouse.h"
 #include "drivers/keyboard.h"
 #include "lib/kprintf.h"
 #include "shell/shell.h"
@@ -108,6 +109,8 @@ void kernel_main(uint32_t magic, uint32_t mbi_phys) {
     ok("PIT timer at 100 Hz");
     keyboard_init();
     ok("PS/2 keyboard");
+    if (mouse_init()) ok("PS/2 mouse (IRQ 12)");
+    else              fail("PS/2 mouse: no answer");
     interrupts_enable();
     ok("Interrupts enabled");
 

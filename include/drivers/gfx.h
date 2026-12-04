@@ -10,6 +10,9 @@ int  gfx_enter(int width, int height);          /* 32-bit color mode; 1 = ok */
 void gfx_leave(void);                           /* back to the 80x25 text screen */
 int  gfx_width(void);
 int  gfx_height(void);
+int  gfx_active(void);                         /* in graphics mode now? */
+uint32_t gfx_screen_phys(void);                /* physical address of the visible picture */
+void gfx_font_copy(uint8_t *dst);              /* the 8x16 font: 256 x 16 bytes */
 
 void gfx_pixel(int x, int y, uint32_t color);
 void gfx_rect(int x, int y, int w, int h, uint32_t color);           /* filled */
