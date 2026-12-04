@@ -28,6 +28,7 @@
 #include "fs/fat.h"
 #include "fs/path.h"
 #include "kernel/file.h"
+#include "net/tcp.h"
 #include "kernel/syscall.h"
 #include "mm/heap.h"
 #include "lib/kprintf.h"
@@ -52,6 +53,7 @@ struct process {
     uint32_t faults;                             /* pages mapped on demand */
     char cwd[FAT_PATH_MAX];                      /* current directory */
     struct file *files[MAX_FILES];               /* fd 3.. = files[0..] */
+    int sockets[MAX_SOCKETS];                    /* TCP handle + 1, 0 = unused */
     int parent;                                  /* task id of whoever started it (0 = kernel shell) */
     volatile int reading_stdin;                  /* blocked in read(0): Ctrl+C becomes a key */
     char argline[FAT_PATH_MAX + MAX_ARGS_LEN];   /* "name arg1 arg2", split in process_start */
@@ -70,6 +72,8 @@ static struct process *find(int task_id) {
 static void reclaim(struct process *p) {
     for (int i = 0; i < MAX_FILES; i++)          /* still open: killed or crashed */
         if (p->files[i]) { file_discard(p->files[i]); p->files[i] = 0; }
+    for (int i = 0; i < MAX_SOCKETS; i++)        /* forget its connections (we may be the idle task: no waiting) */
+        if (p->sockets[i]) { tcp_release(p->sockets[i] - 1); p->sockets[i] = 0; }
     paging_destroy_directory(p->dir);
     p->used = 0;
 }
@@ -300,6 +304,8 @@ void process_exit(int code) {
     struct process *p = task_current()->arg;
     for (int i = 0; i < MAX_FILES; i++)          /* exit saves every open file */
         if (p->files[i]) { file_close(p->files[i]); p->files[i] = 0; }
+    for (int i = 0; i < MAX_SOCKETS; i++)        /* ... and closes its connections politely */
+        if (p->sockets[i]) { tcp_close(p->sockets[i] - 1); p->sockets[i] = 0; }
     p->exit_code = code;
     task_exit();                                 /* calls on_exit() */
 }
@@ -374,4 +380,8 @@ int32_t process_sbrk(int32_t increment) {
 int process_memory_kb(int task_id) {
     struct process *p = find(task_id);
     return p && !p->done ? (int)(paging_user_pages(p->dir) * 4) : -1;
+}
+
+int *process_sockets(void) {
+    return ((struct process *)task_current()->arg)->sockets;
 }

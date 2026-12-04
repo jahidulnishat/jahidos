@@ -21,7 +21,8 @@ int  process_is_child(int id);         /* a foreground child of the current task
 int  process_page_fault(uint32_t addr); /* 1 = mapped on demand, retry the instruction */
 int32_t process_sbrk(int32_t increment);
 int  process_memory_kb(int task_id);    /* -1 if the task is not a process */
-struct file **process_files(void);     /* MAX_FILES slots: fd 3 = [0] */
+struct file **process_files(void);
+int  *process_sockets(void);            /* MAX_SOCKETS slots: TCP handle + 1 */     /* MAX_FILES slots: fd 3 = [0] */
 char *process_cwd(void);               /* FAT_PATH_MAX bytes */
 void process_exit(int code) __attribute__((noreturn));                        /* SYS_EXIT */
 void process_crash(struct registers *r, const char *why) __attribute__((noreturn)); /* fault in ring 3 */

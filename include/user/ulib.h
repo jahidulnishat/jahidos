@@ -29,6 +29,11 @@ int32_t  sys_spawn(const char *program, const char *args, int flags);   /* pid *
 int32_t  sys_wait(int32_t pid);     /* exit code (EXIT_KILLED after Ctrl+C) */
 void    *sys_sbrk(int32_t increment);   /* old end of the heap, or (void *)-1 */
 int32_t  sys_meminfo(void);         /* KB of memory mapped for this process */
+int32_t  sys_resolve(const char *name, uint32_t *ip);   /* DNS: name or "1.2.3.4" -> ip */
+int32_t  sys_connect(uint32_t ip, uint16_t port);       /* TCP: socket number */
+int32_t  sys_send(int sd, const void *buf, uint32_t len);
+int32_t  sys_recv(int sd, void *buf, uint32_t len);     /* 0 = the other side closed */
+int32_t  sys_sclose(int sd);
 
 /* ---- memory: a heap on top of sbrk (pages arrive on first touch) ---- */
 void    *malloc(size_t size);       /* 16-byte aligned, 0 if out of memory */
@@ -43,6 +48,7 @@ void     print_num_padded(int32_t n, int width);   /* right-aligned */
 int      getchar(void);             /* one key from the keyboard (waits); -1 = none */
 int      readline(char *buf, int max);   /* with echo + backspace; -1 on Ctrl+C */
 int      atoi(const char *s);
+int      strncmp(const char *a, const char *b, size_t n);
 const char *strerror(int32_t err);   /* "no such file or directory" */
 uint32_t get_cpl(void);             /* current privilege level: 3 in user mode */
 

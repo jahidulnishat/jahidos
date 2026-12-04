@@ -33,13 +33,13 @@ kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.
                syscall.c (int 0x80), process.c (user programs), file.c (open files), elf.c (ELF loader),
                modules.c (GRUB modules)
 drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics) e1000.c (NIC)
-net/           net.c (core, Ethernet, net task) arp.c ipv4.c (IP+ICMP) udp.c dhcp.c dns.c
+net/           net.c (core, Ethernet, net task) arp.c ipv4.c (IP+ICMP) udp.c dhcp.c dns.c tcp.c (TCP client)
 fs/            fat.c (FAT16: subdirectories, VFAT long names) path.c (path_resolve, path_basename)
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, "quoted" args, parser) commands.c (command table, 2-column help)
                fs_commands.c (cwd + ls cd pwd mkdir cat write cp rm df)
-user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c vmtest.c hello.c count.c busy.c files.c fstest.c
+user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c wget.c vmtest.c hello.c count.c busy.c files.c fstest.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`), synctest.c, gfxdemo.c (`gfx`)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
@@ -134,6 +134,14 @@ docs/screenshots/  PNGs for the README
   IPs are host byte order in variables, htonl() into packets. `net_checksum` returns the value ready to
   store. QEMU user net: we 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3; DHCP runs at boot (3 s timeout).
   Inbound connections from the host do not reach the guest (NAT) unless hostfwd is added.
+- TCP (Phase 20, `net/tcp.c`): client only. Stop-and-wait send (one segment in flight, resent every 500 ms,
+  8 tries), SYN resent after 1/2/4/8 s, in-order receive only, 16 KB ring per connection = advertised window
+  (`rx[]` is the LAST field of struct conn so the memset before it stays small). `tcp_input` runs in the net
+  task; waits poll every 5 ms and give up on RST or `kill_pending`. Handles from `tcp_connect`;
+  `tcp_recv` returns 0 at end of stream. Sockets for user programs: SYS_RESOLVE 19, SYS_CONNECT 20,
+  SYS_SEND 21, SYS_RECV 22 (30 s timeout), SYS_SCLOSE 23; max 4 per process (`process.c` sockets[]),
+  closed with FIN on exit, released (no FIN) on kill. `user/wget.c` = HTTP/1.0 GET, no https.
+  QEMU slirp ACKs our data itself: a remote server that is slow shows up as silence after that ACK.
 - Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
   `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes;
   `NETDUMP=x.pcap` records all network packets.
@@ -181,5 +189,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 17 — higher-half kernel (0xC0000000), P2V/V2P, MMIO window, demand paging: sbrk + malloc, lazy stack growth, `vmtest` (v0.17)
 - [x] Phase 18 — PCI scan (`lspci`), BGA 800x600x32 framebuffer, VGA font, `gfx` demo with Mandelbrot, back to text mode (v0.18)
 - [x] Phase 19 — e1000 driver, Ethernet/ARP/IPv4/ICMP/UDP, DHCP at boot, DNS, ifconfig dhcp ping host arp (v0.19)
+- [x] Phase 20 — TCP client (handshake, retransmit, window, FIN/RST), socket syscalls, `wget` HTTP client (v0.20)
 
-Current version: **v0.19**
+Current version: **v0.20**

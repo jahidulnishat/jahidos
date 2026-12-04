@@ -19,6 +19,9 @@
 #include "arch/irq.h"
 #include "fs/fat.h"
 #include "fs/path.h"
+#include "net/net.h"
+#include "net/dns.h"
+#include "net/tcp.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
 
@@ -229,6 +232,75 @@ static int32_t sys_wait(uint32_t id) {
     return process_wait((int)id);
 }
 
+/* ---- network ---- */
+
+static int32_t tcp_errno(int err) {
+    switch (err) {
+    case TCP_ERR_NOROUTE: return ENETUNREACH;
+    case TCP_ERR_REFUSED: return ECONNREFUSED;
+    case TCP_ERR_TIMEOUT: return ETIMEDOUT;
+    case TCP_ERR_FULL:    return EBUSY;
+    case TCP_ERR_INTR:    return EINTR;
+    default:              return ENOTCONN;
+    }
+}
+
+static int32_t sys_resolve(uint32_t uname, uint32_t uip) {
+    char name[256];
+    int32_t n = copy_string(uname, name, sizeof name);
+    if (n < 0) return n;
+    if (!paging_user_can_write(uip, 4)) return EFAULT;
+    if (!net_up() || !net_cfg.ip) return ENETUNREACH;
+    uint32_t ip;
+    if (dns_resolve(name, &ip) < 0) return ENOENT;
+    *(uint32_t *)uip = ip;
+    return 0;
+}
+
+static int32_t sys_connect(uint32_t ip, uint32_t port) {
+    if (port == 0 || port > 65535) return EINVAL;
+    if (!net_up() || !net_cfg.ip) return ENETUNREACH;
+    int *socks = process_sockets();
+    int slot = -1;
+    for (int i = 0; i < MAX_SOCKETS && slot < 0; i++) if (!socks[i]) slot = i;
+    if (slot < 0) return EMFILE;
+    int h = tcp_connect(ip, (uint16_t)port);
+    if (h < 0) return tcp_errno(h);
+    socks[slot] = h + 1;
+    return slot;
+}
+
+static int sock_handle(uint32_t sd) {           /* -1 if not an open socket */
+    if (sd >= MAX_SOCKETS) return -1;
+    return process_sockets()[sd] - 1;
+}
+
+static int32_t sys_send(uint32_t sd, uint32_t buf, uint32_t len) {
+    int h = sock_handle(sd);
+    if (h < 0) return EBADF;
+    if (len > MAX_IO) len = MAX_IO;
+    if (!paging_user_can_access(buf, len)) return EFAULT;
+    int n = tcp_send(h, (const void *)buf, len);
+    return n < 0 ? tcp_errno(n) : n;
+}
+
+static int32_t sys_recv(uint32_t sd, uint32_t buf, uint32_t len) {
+    int h = sock_handle(sd);
+    if (h < 0) return EBADF;
+    if (len > MAX_IO) len = MAX_IO;
+    if (!paging_user_can_write(buf, len)) return EFAULT;
+    int n = tcp_recv(h, (void *)buf, len, 30000);
+    return n < 0 ? tcp_errno(n) : n;
+}
+
+static int32_t sys_sclose(uint32_t sd) {
+    int h = sock_handle(sd);
+    if (h < 0) return EBADF;
+    process_sockets()[sd] = 0;
+    int r = tcp_close(h);
+    return r < 0 ? tcp_errno(r) : 0;
+}
+
 void syscall_handler(struct registers *r) {
     /* int 0x80 is an interrupt gate (IF=0). System calls may take a while
      * (disk), so let the timer and keyboard in: the kernel is preemptible. */
@@ -254,6 +326,11 @@ void syscall_handler(struct registers *r) {
     case SYS_WAIT:    ret = sys_wait(r->ebx);                          break;
     case SYS_SBRK:    ret = process_sbrk((int32_t)r->ebx);             break;
     case SYS_MEMINFO: ret = process_memory_kb(task_current()->id);     break;
+    case SYS_RESOLVE: ret = sys_resolve(r->ebx, r->ecx);               break;
+    case SYS_CONNECT: ret = sys_connect(r->ebx, r->ecx);               break;
+    case SYS_SEND:    ret = sys_send(r->ebx, r->ecx, r->edx);          break;
+    case SYS_RECV:    ret = sys_recv(r->ebx, r->ecx, r->edx);          break;
+    case SYS_SCLOSE:  ret = sys_sclose(r->ebx);                        break;
     default:          ret = ENOSYS;
     }
     r->eax = (uint32_t)ret;              /* popa in isr_common puts it back in EAX */

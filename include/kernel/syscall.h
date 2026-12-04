@@ -27,7 +27,14 @@
 #define SYS_WAIT    16    /* wait(pid): a foreground child       its exit code   */
 #define SYS_SBRK    17    /* sbrk(increment): grow/shrink heap   old heap end    */
 #define SYS_MEMINFO 18    /* meminfo()                           KB mapped for me */
-#define SYS_COUNT   19
+#define SYS_RESOLVE 19    /* resolve(name, &ip): DNS lookup      0 (ip in host order) */
+#define SYS_CONNECT 20    /* connect(ip, port): TCP              socket number    */
+#define SYS_SEND    21    /* send(socket, buffer, length)        bytes sent       */
+#define SYS_RECV    22    /* recv(socket, buffer, length)        bytes, 0 = closed by the other side */
+#define SYS_SCLOSE  23    /* sclose(socket)                      0               */
+#define SYS_COUNT   24
+
+#define MAX_SOCKETS 4     /* open TCP connections per process */
 
 /* spawn() flags */
 #define SPAWN_BACKGROUND 1   /* do not wait for it (like `prog &`); wait() is not allowed */
@@ -73,6 +80,11 @@ struct dirinfo {
 #define ENAME       (-15) /* bad name or path too long */
 #define ENOEXEC     (-16) /* not a valid program (ELF) */
 #define EBUSY       (-17) /* no free process slot */
+#define ENETUNREACH (-18) /* no network / no route */
+#define ECONNREFUSED (-19)
+#define ETIMEDOUT   (-20)
+#define EINTR       (-21) /* interrupted (Ctrl+C) */
+#define ENOTCONN    (-22)
 
 #ifndef USER_CODE
 #include "arch/idt.h"

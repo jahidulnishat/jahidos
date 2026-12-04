@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define IP_PROTO_ICMP 1
+#define IP_PROTO_TCP  6
 #define IP_PROTO_UDP  17
 
 void ipv4_input(const uint8_t *packet, uint32_t len);          /* from the network task */

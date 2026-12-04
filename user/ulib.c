@@ -35,6 +35,11 @@ void *sys_sbrk(int32_t inc) {
     return (r < 0 && r > -100) ? (void *)-1 : (void *)r;   /* heap addresses are < 3 GB */
 }
 int32_t  sys_meminfo(void)                      { return syscall(SYS_MEMINFO, 0, 0, 0); }
+int32_t  sys_resolve(const char *name, uint32_t *ip) { return syscall(SYS_RESOLVE, (uint32_t)name, (uint32_t)ip, 0); }
+int32_t  sys_connect(uint32_t ip, uint16_t port)  { return syscall(SYS_CONNECT, ip, port, 0); }
+int32_t  sys_send(int sd, const void *buf, uint32_t len) { return syscall(SYS_SEND, (uint32_t)sd, (uint32_t)buf, len); }
+int32_t  sys_recv(int sd, void *buf, uint32_t len) { return syscall(SYS_RECV, (uint32_t)sd, (uint32_t)buf, len); }
+int32_t  sys_sclose(int sd)                     { return syscall(SYS_SCLOSE, (uint32_t)sd, 0, 0); }
 
 void sys_exit(int code) {
     syscall(SYS_EXIT, (uint32_t)code, 0, 0);
@@ -55,6 +60,11 @@ size_t strlen(const char *s) { size_t n = 0; while (s[n]) n++; return n; }
 int strcmp(const char *a, const char *b) {
     while (*a && *a == *b) { a++; b++; }
     return (unsigned char)*a - (unsigned char)*b;
+}
+
+int strncmp(const char *a, const char *b, size_t n) {
+    for (; n && *a && *a == *b; n--) { a++; b++; }
+    return n ? (unsigned char)*a - (unsigned char)*b : 0;
 }
 
 void *memcpy(void *dst, const void *src, size_t n) {
@@ -200,6 +210,7 @@ const char *strerror(int32_t err) {
         "no such file or directory", "already exists", "not a directory",
         "is a directory", "directory not empty", "no space left",
         "I/O error", "file too big", "bad name", "not a program", "no free process slot",
+        "network unreachable", "connection refused", "timed out", "interrupted", "not connected",
     };
     if (err > 0 || -err >= (int32_t)(sizeof names / sizeof names[0])) return "unknown error";
     return names[-err];

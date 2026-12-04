@@ -13,6 +13,7 @@
 #include "net/net.h"
 #include "net/arp.h"
 #include "net/udp.h"
+#include "net/tcp.h"
 #include "drivers/timer.h"
 #include "kernel/task.h"
 #include "lib/string.h"
@@ -105,6 +106,7 @@ void ipv4_input(const uint8_t *packet, uint32_t len) {
     switch (h->proto) {
     case IP_PROTO_ICMP: icmp_input(src, h->ttl, data, total - hlen); break;
     case IP_PROTO_UDP:  udp_input(src, ntohl(h->dst), data, total - hlen); break;
+    case IP_PROTO_TCP:  tcp_input(src, ntohl(h->dst), data, total - hlen); break;
     }
 }
 
