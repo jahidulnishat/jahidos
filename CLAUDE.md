@@ -27,12 +27,14 @@ Headless test example:
 ## Layout
 ```
 boot/          boot.asm (Multiboot entry, stack), linker.ld
-arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c switch.asm
-kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler)
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c tss.c switch.asm usermode.asm
+kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler),
+               syscall.c (int 0x80), process.c (user programs)
 drivers/       vga.c serial.c timer.c keyboard.c rtc.c
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, parser) commands.c (command table)
+user/          ring-3 programs: ulib.c (syscall wrappers, print) hello.c count.c busy.c evil.c hack.c
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
 iso/boot/grub/ grub.cfg
@@ -77,6 +79,16 @@ docs/screenshots/  PNGs for the README
 - `kbd_getchar()` blocks the task; the keyboard IRQ unblocks it. Waiting loops use `task_yield()`, not `hlt`.
 - Demo tasks draw only with `vga_put_at` into status bar slots; never call kprintf from a background task
   (cursor/row state is not task-safe).
+- User mode: programs in `user/` are linked into the `.user` section (linker.ld, `user_start..user_end`);
+  only those pages + each process's 16 KB user stack have the PTE USER bit. User code may ONLY call
+  `user/ulib.c` functions (check with `nm -u build/user/*.o`), never kernel code. Compiled with
+  `-fno-tree-loop-distribute-patterns` so GCC never emits hidden memset/memcpy calls.
+- System calls: `int 0x80` (IDT gate DPL 3), number in EAX, args EBX/ECX/EDX, result in EAX.
+  Numbers in `include/kernel/syscall.h`. Every user pointer is checked with `paging_user_can_access()`.
+- TSS (`arch/i386/tss.c`, GDT entry 5): scheduler sets `esp0` = top of the next task's kernel stack.
+- Exceptions with `(cs & 3) == 3` -> `process_crash()` kills the process; kernel faults still panic.
+- Adding a user program: new `user/x.c` with `void x_main(void)`, then one line in the `programs` table
+  in `kernel/process.c`. All processes share one address space (no per-process page directory yet).
 - RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
 - Snake draws with `vga_put_at` (CP437 block/box characters), timing from `timer_ticks()`, input from
   `kbd_poll()`. Body buffer comes from `kmalloc` and is freed on exit.
@@ -93,5 +105,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 7 — Snake: arrows/WASD, score + best, speeds up, pause, game over box (v0.7)
 - [x] Phase 8 — CMOS RTC `time`, paging with identity map + NULL guard page, CR2 on panic (v0.8)
 - [x] Phase 9 — preemptive multitasking: kernel threads, round-robin scheduler, sleep/block, `ps` `spawn` `kill` (v0.9)
+- [x] Phase 10 — user mode: TSS, ring-3 processes, `int 0x80` system calls, `run <program>`, faults kill only the process (v0.10)
 
-Current version: **v0.9**
+Current version: **v0.10**

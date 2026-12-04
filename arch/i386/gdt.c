@@ -22,7 +22,7 @@ struct gdt_ptr {
     uint32_t base;         /* address of table  */
 } __attribute__((packed));
 
-static struct gdt_entry gdt[5];
+static struct gdt_entry gdt[6];          /* null, 4 segments, TSS */
 static struct gdt_ptr   gp;
 
 extern void gdt_flush(uint32_t gdt_ptr_addr);   /* in boot/gdt_flush.asm */
@@ -45,6 +45,13 @@ void gdt_init(void) {
     set_entry(2, 0, 0xFFFFFFFF, 0x92, 0xCF);   /* kernel data: ring 0, rw     */
     set_entry(3, 0, 0xFFFFFFFF, 0xFA, 0xCF);   /* user code:   ring 3, exec   */
     set_entry(4, 0, 0xFFFFFFFF, 0xF2, 0xCF);   /* user data:   ring 3, rw     */
+    set_entry(5, 0, 0,          0x00, 0x00);   /* TSS: filled in by tss_init  */
 
     gdt_flush((uint32_t)&gp);
+}
+
+/* Entry 5 describes the Task State Segment: 0x89 = present, ring 0,
+ * "32-bit TSS (available)". Byte granularity, so limit = size - 1. */
+void gdt_set_tss(uint32_t base, uint32_t limit) {
+    set_entry(5, base, limit, 0x89, 0x00);
 }

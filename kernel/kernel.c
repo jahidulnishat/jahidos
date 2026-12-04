@@ -17,6 +17,7 @@
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "arch/paging.h"
+#include "arch/tss.h"
 #include "kernel/task.h"
 
 /* Print a status line on screen AND in the serial log */
@@ -85,11 +86,12 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     else           fail("Serial debug port (COM1)");
 
     gdt_init();
-    ok("GDT loaded");
+    tss_init();
+    ok("GDT + TSS loaded (kernel and user segments)");
     klog("       CS = 0x%08X (expect 0x08)\n", read_cs());
 
     idt_init();
-    ok("IDT loaded (32 exception handlers)");
+    ok("IDT loaded (32 exceptions + int 0x80 system calls)");
 
     irq_init();
     ok("PIC remapped (IRQ 0-15 -> interrupts 32-47)");

@@ -18,6 +18,7 @@
 #include "kernel/panic.h"
 #include "drivers/timer.h"
 #include "arch/irq.h"
+#include "arch/tss.h"
 #include "mm/heap.h"
 #include "lib/string.h"
 
@@ -72,6 +73,8 @@ static int schedule(void) {
         if (prev->state == TASK_RUNNING) prev->state = TASK_READY;
         next->state = TASK_RUNNING;
         current = next;
+        /* if `next` is interrupted while in ring 3, the CPU must land on ITS kernel stack */
+        if (next->stack) tss_set_kernel_stack((uint32_t)next->stack + TASK_STACK_SIZE);
         slice = 0;
         switch_context(&prev->esp, next->esp);
         /* ...we come back here when `prev` is chosen again */

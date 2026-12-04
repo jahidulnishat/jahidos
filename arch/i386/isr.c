@@ -1,8 +1,12 @@
 /* isr.c - what to do when the CPU raises an exception (interrupts 0-31).
- * For now every exception is fatal: we hand it to the panic screen.
+ * In the kernel every exception is fatal: we show the panic screen.
+ * In a user program (ring 3) it only kills that process.
+ * Interrupt 0x80 is not an error: it is a system call.
  */
 #include "arch/isr.h"
 #include "kernel/panic.h"
+#include "kernel/process.h"
+#include "kernel/syscall.h"
 
 static const char *exception_names[32] = {
     "Divide by zero",            "Debug",
@@ -22,6 +26,10 @@ static const char *exception_names[32] = {
 };
 
 void isr_handler(struct registers *r) {
+    if (r->int_no == 0x80) { syscall_handler(r); return; }
+
     const char *name = r->int_no < 32 ? exception_names[r->int_no] : "Unknown";
+    /* A user program (ring 3) crashed: kill only that process, not the OS */
+    if ((r->cs & 3) == 3) process_crash(r, name);
     panic_exception(r, name);
 }

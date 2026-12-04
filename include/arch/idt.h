@@ -10,6 +10,7 @@ struct registers {
     uint32_t edi, esi, ebp, esp, ebx, edx, ecx, eax;  /* pushed by pusha     */
     uint32_t int_no, err_code;                        /* pushed by our stub  */
     uint32_t eip, cs, eflags;                         /* pushed by the CPU   */
+    uint32_t useresp, ss;                             /* only from ring 3!   */
 };
 
 void idt_init(void);

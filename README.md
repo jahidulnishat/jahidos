@@ -3,9 +3,9 @@
 A small hobby operating system for 32-bit x86 PCs, written from scratch in C, with a little NASM assembly.
 
 It boots with GRUB, drives the screen, keyboard, timer and clock directly, manages its own memory with
-paging switched on, runs several kernel threads at once with a preemptive scheduler, and gives you a shell
-with a handful of commands and a Snake game. It has no libc and
-no outside code: about 2,800 lines in total.
+paging switched on, runs several kernel threads at once with a preemptive scheduler, runs user programs in ring 3 behind
+system calls, and gives you a shell with a handful of commands and a Snake game. It has no libc and
+no outside code: about 3,300 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -26,6 +26,7 @@ no outside code: about 2,800 lines in total.
   - `kmalloc` / `kfree` heap: first fit, merges free neighbours, grows when it runs out
   - paging with an identity map. Page 0 is left unmapped, so a NULL pointer causes a page fault.
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, and stack overflow detection.
+- **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls (`exit`, `write`, `sleep`, `getpid`, `uptime`). The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
@@ -39,6 +40,10 @@ no outside code: about 2,800 lines in total.
 | Snake | Game over |
 |---|---|
 | ![Snake](docs/screenshots/phase7.png) | ![Game over](docs/screenshots/snake-gameover.png) |
+
+| User mode (`run hello`, `run evil`) | |
+|---|---|
+| ![User programs](docs/screenshots/phase10.png) | `hello` runs at privilege level 3. `evil` asks the kernel to print kernel memory and is refused. It then reads kernel memory directly and is killed by a page fault, while the OS keeps running. |
 
 | Multitasking (`spawn`, `ps`) | |
 |---|---|
@@ -61,7 +66,8 @@ no outside code: about 2,800 lines in total.
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |
 | `snake` | play Snake |
-| `ps` | list tasks with state and CPU usage |
+| `run <program>` | run a user program in ring 3: `hello`, `count`, `busy`, `evil`, `hack` (Esc stops it) |
+| `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
 | `kill <id>` | stop a task |
 | `about` | about JahidOS |
@@ -108,12 +114,14 @@ The Makefile uses the host `gcc -m32`. If an `i686-elf-gcc` cross compiler is on
 jahidos/
 ├── boot/            boot.asm (Multiboot header, stack, entry), linker.ld
 ├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c
-│                    gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm
-├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler)
+│                    tss.c, gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
+├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
+│                    syscall.c (int 0x80), process.c (user programs)
 ├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table)
+├── user/            ring-3 programs: ulib.c (system call wrappers), hello.c, count.c, busy.c, evil.c, hack.c
 ├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
 ├── iso/boot/grub/   grub.cfg
@@ -128,7 +136,8 @@ jahidos/
 3. **Timer and keyboard.** The PIT raises IRQ 0 100 times a second. That counter drives uptime, `timer_sleep_ms()` and the speed of Snake. The keyboard raises IRQ 1 for every press and release. The driver turns scancodes into characters and stores them in a ring buffer, which `kbd_getchar()` and `kbd_poll()` read from.
 4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` then identity-maps all RAM (virtual address = physical address) and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
 5. **Tasks.** Every task has its own stack. `switch_context` (a few lines of assembly) saves the registers of the old task on its stack, switches the stack pointer, and pops the new task's registers. The timer calls the scheduler every tick. After 2 ticks it switches to the next ready task in the list (round robin). Tasks that sleep or wait for a key are skipped until they are woken. When nobody can run, the idle task halts the CPU.
-6. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table.
+6. **User mode.** The programs in `user/` are linked into their own `.user` section. Only those pages, plus a 16 KB stack per process, have the page-table USER bit. To start a program, `usermode.asm` builds the stack frame that `iret` expects and "returns" into ring 3. A program reaches the kernel through `int 0x80`. The kernel checks every pointer it receives, then does the work. Any interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process.
+7. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table.
 
 ## Roadmap
 
@@ -141,6 +150,9 @@ jahidos/
 - [x] Phase 7: Snake
 - [x] Phase 8: RTC clock, paging
 - [x] Phase 9: preemptive multitasking (kernel threads, round-robin scheduler)
+- [x] Phase 10: user mode (ring 3), system calls, process isolation from the kernel
+- [ ] A page directory per process, so processes are isolated from each other too
+- [ ] Load programs from files (ELF loader) instead of linking them into the kernel
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
 - [ ] Mutexes / semaphores, and a task-safe screen so background tasks can print
 - [ ] User mode (ring 3) and system calls

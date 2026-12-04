@@ -54,6 +54,10 @@ ISR_ERR   29    ; VMM communication
 ISR_ERR   30    ; security exception
 ISR_NOERR 31
 
+; int 0x80: system calls from user programs (ring 3)
+global isr128
+ISR_NOERR 128
+
 isr_common:
     pusha                   ; save eax, ecx, edx, ebx, esp, ebp, esi, edi
     mov ax, ds

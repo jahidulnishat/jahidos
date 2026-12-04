@@ -13,6 +13,7 @@
 #include "arch/paging.h"
 #include "kernel/task.h"
 #include "apps/demos.h"
+#include "kernel/process.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -204,11 +205,11 @@ static void cmd_ps(int argc, char **argv) {
     (void)argc; (void)argv;
     uint32_t total = 0;
     for (int i = 0; i < MAX_TASKS; i++) total += task_get(i)->cpu_ticks;
-    kprintf("  ID  NAME          STATE      CPU TICKS   CPU%%\n");
+    kprintf("  ID  NAME          RING STATE      CPU TICKS   CPU%%\n");
     for (int i = 0; i < MAX_TASKS; i++) {
         const struct task *t = task_get(i);
         if (t->state == TASK_UNUSED) continue;
-        kprintf("  %-3d %-13s %-10s %9u   %3u%%\n", t->id, t->name, task_state_name(t->state),
+        kprintf("  %-3d %-13s %-4u %-10s %9u   %3u%%\n", t->id, t->name, t->ring, task_state_name(t->state),
                 t->cpu_ticks, total ? t->cpu_ticks * 100 / total : 0);
     }
 }
@@ -226,6 +227,18 @@ static void cmd_kill(int argc, char **argv) {
     int id = atoi(argv[1]);
     if (task_kill(id) == 0) kprintf("Task %d killed.\n", id);
     else kprintf("Cannot kill task %d (no such task, or it is the shell / idle).\n", id);
+}
+
+static void cmd_run(int argc, char **argv) {
+    if (argc != 2) { kprintf("Usage: run <program>\n"); process_list(); return; }
+    int id = process_spawn(argv[1]);
+    if (id == -1) { kprintf("No program called '%s'.\n", argv[1]); process_list(); return; }
+    if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
+    int code = process_wait(id);
+    vga_set_fg(DARK_GREY);
+    if (code == EXIT_CRASHED)     kprintf("[%s crashed; the kernel is fine]\n", argv[1]);
+    else if (code == EXIT_KILLED) kprintf("\n[%s stopped with Esc]\n", argv[1]);
+    else                          kprintf("[%s exited with code %d]\n", argv[1], code);
 }
 
 static void cmd_reboot(int argc, char **argv) {
@@ -248,6 +261,7 @@ static const struct command commands[] = {
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
     { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
+    { "run",    "<program>", "run a user program in ring 3 (no args: list)", cmd_run },
     { "ps",     "",          "list running tasks",                   cmd_ps     },
     { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
     { "kill",   "<id>",      "stop a task",                          cmd_kill   },

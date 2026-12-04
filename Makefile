@@ -7,11 +7,14 @@
 CC := $(shell command -v i686-elf-gcc 2>/dev/null || echo gcc)
 LD := $(shell command -v i686-elf-ld 2>/dev/null || echo ld)
 
-SRC_DIRS := boot arch kernel drivers mm lib shell apps
+SRC_DIRS := boot arch kernel drivers mm lib shell apps user
 CFLAGS   := -m32 -std=gnu99 -ffreestanding -O2 -g -Wall -Wextra \
             -fno-pie -fno-stack-protector -fno-builtin -nostdlib \
+            -fno-tree-loop-distribute-patterns \
             -Iinclude -MMD -MP
-LDFLAGS  := -m elf_i386 -T boot/linker.ld -nostdlib
+# --no-warn-rwx-segments: the .user section holds user code AND data on purpose
+# (no page is read-only yet), so one load segment is read+write+execute.
+LDFLAGS  := -m elf_i386 -T boot/linker.ld -nostdlib --no-warn-rwx-segments
 
 # make run TEST=DIVZERO  -> builds a kernel that crashes on purpose
 ifdef TEST
