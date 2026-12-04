@@ -252,6 +252,8 @@ void syscall_handler(struct registers *r) {
     case SYS_SEEK:    ret = sys_seek(r->ebx, r->ecx);                  break;
     case SYS_SPAWN:   ret = sys_spawn(r->ebx, r->ecx, r->edx);         break;
     case SYS_WAIT:    ret = sys_wait(r->ebx);                          break;
+    case SYS_SBRK:    ret = process_sbrk((int32_t)r->ebx);             break;
+    case SYS_MEMINFO: ret = process_memory_kb(task_current()->id);     break;
     default:          ret = ENOSYS;
     }
     r->eax = (uint32_t)ret;              /* popa in isr_common puts it back in EAX */

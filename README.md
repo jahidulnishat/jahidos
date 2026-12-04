@@ -6,7 +6,7 @@ It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
 reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, and a Snake game. It has no
-libc and no outside code: about 6,400 lines in total.
+libc and no outside code: about 6,700 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -26,8 +26,9 @@ libc and no outside code: about 6,400 lines in total.
   - reads the BIOS memory map from GRUB
   - bitmap allocator for 4 KB page frames
   - `kmalloc` / `kfree` heap: first fit, merges free neighbours, grows when it runs out
-  - paging: the kernel is identity-mapped and shared by every address space, and page 0 is left unmapped, so a NULL pointer causes a page fault
-  - **a separate address space for each process** (1–3 GB is private), so processes cannot see each other's memory
+  - a **higher-half kernel**: it runs at `0xC0000000`, where it also sees all of RAM, and that part is shared by every address space. The first 4 MB are never mapped, so a NULL pointer causes a page fault
+  - **a separate address space for each process** (4 MB – 3 GB is private), so processes cannot see each other's memory
+  - **demand paging**: `malloc` (on top of `sbrk`) and the stack get real memory only when a page is first touched; the stack grows by itself up to 1 MB
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, stack overflow detection, and mutexes and semaphores (the screen and the disk are protected by locks).
 - **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls: files (`open`, `read`, `write`, `close`, `readdir`, `mkdir`, `unlink`, `chdir` ...), the keyboard (`read` from fd 0), and processes (`spawn`, `wait`, `exit`). Programs get `argc`/`argv`. The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running. Ctrl+C stops the foreground program; a killed process dies only when it returns to ring 3, so it never leaves a lock or a half-written file behind.
 - **User-space shell**: `run sh` starts a shell that is itself a ring-3 program. It reads the keyboard through system calls and starts `/bin` programs (`ls`, `cat`, `echo` (with `> file`), `mkdir`, `rm`, `guess`, ...) with `spawn` + `wait`.
@@ -81,7 +82,7 @@ libc and no outside code: about 6,400 lines in total.
 | `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
 | `write <file> <text>` | create or replace a file with the text |
 | `cp <from> <to>` / `rm <path>` | copy a file (into a directory too) / delete a file or an empty directory |
-| `run <program> [args] [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Ctrl+C stops a foreground program. Try `run sh` for the user shell. Programs: `sh`, `ls`, `cat`, `echo`, `mkdir`, `rm`, `guess`, `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
+| `run <program> [args] [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Ctrl+C stops a foreground program. Try `run sh` for the user shell. Programs: `sh`, `ls`, `cat`, `echo`, `mkdir`, `rm`, `guess`, `vmtest`, `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
 | `help [command]` | all commands, or how to use one |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
@@ -146,7 +147,7 @@ jahidos/
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table), fs_commands.c
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
-│                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c,
+│                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c, vmtest.c,
 │                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
 ├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
@@ -159,9 +160,9 @@ jahidos/
 1. **Boot.** GRUB finds the Multiboot header in `boot/boot.asm` and loads the kernel at 1 MB. It then jumps to `_start`, which sets up a 16 KB stack and calls `kernel_main()`.
 2. **Segments and interrupts.** `gdt.c` installs a flat 4 GB code and data segment. `idt.c` fills the interrupt table. Exceptions 0–31 go to `isr.c`, which shows the panic screen. The PIC is remapped so that hardware IRQs 0–15 arrive as interrupts 32–47, and `irq.c` passes each one to the driver that registered for it, then sends the End Of Interrupt (EOI).
 3. **Timer and keyboard.** The PIT raises IRQ 0 100 times a second. That counter drives uptime, `timer_sleep_ms()` and the speed of Snake. The keyboard raises IRQ 1 for every press and release. The driver turns scancodes into characters and stores them in a ring buffer, which `kbd_getchar()` and `kbd_poll()` read from.
-4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` identity-maps the first 1 GB (virtual address = physical address) for the kernel and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
+4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `boot.asm` switches paging on with 4 MB pages and jumps to the kernel's real address at `0xC0100000`. Then `paging.c` maps all of RAM at `0xC0000000 + physical address`, so the kernel can reach any frame. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
 5. **Tasks.** Every task has its own stack. `switch_context` (a few lines of assembly) saves the registers of the old task on its stack, switches the stack pointer, and pops the new task's registers. The timer calls the scheduler every tick. After 2 ticks it switches to the next ready task in the list (round robin). Tasks that sleep or wait for a key are skipped until they are woken. When nobody can run, the idle task halts the CPU.
-6. **Processes.** A process gets its own page directory. The kernel half (0–1 GB) points to the same shared kernel page tables, and the user half (1–3 GB) is private. The scheduler loads the process's directory into CR3 when it switches to it. As a result, `secret` can run three times at once with the same variable address, and each copy still keeps its own value.
+6. **Processes.** A process gets its own page directory. The kernel part (from 3 GB up) points to the same shared kernel page tables, and the rest (4 MB – 3 GB) is private. A page fault on an untouched heap or stack page is not an error: the kernel maps a fresh page and the program continues. The scheduler loads the process's directory into CR3 when it switches to it. As a result, `secret` can run three times at once with the same variable address, and each copy still keeps its own value.
 7. **Programs.** `run hello` reads `/bin/hello.elf` from the FAT16 disk (`ata.c` reads sectors; `fat.c` walks the path directory by directory and follows the file's cluster chain). It then hands the file to `elf.c`, which maps and fills the program's segments. Without a disk, the same ELF files come from GRUB, which loads them as Multiboot modules. `usermode.asm` builds the stack frame `iret` expects and "returns" into ring 3 at the ELF entry point.
 8. **System calls.** A program reaches the kernel only through `int 0x80`. The kernel checks every pointer it receives against the process's page tables before using it. An interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process. Programs use files through `open`/`read`/`write`/`close`: `open` loads the whole file into a kernel buffer, and `close` (or `exit`) writes it back.
 9. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table. To add a user program, drop `user/<name>.c` with a `main()` into the folder: the Makefile builds it and copies it onto the disk.
@@ -184,7 +185,7 @@ jahidos/
 - [x] Phase 14: mutexes and semaphores; the screen and the filesystem are task-safe
 - [x] Phase 15: subdirectories, long file names, and file system calls for user programs
 - [x] Phase 16: keyboard input for user programs, Ctrl+C, `spawn`/`wait`, and a user-space shell
-- [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
+- [x] Phase 17: higher-half kernel, demand paging, `sbrk` and `malloc`
 - [ ] VESA framebuffer graphics
 
 ## Author

@@ -9,6 +9,7 @@
  * kernel itself (code, data, stack, and this bitmap).
  */
 #include "mm/pmm.h"
+#include "arch/memlayout.h"
 #include "lib/string.h"
 #include "lib/kprintf.h"
 #include "arch/irq.h"
@@ -42,8 +43,8 @@ void pmm_init(struct multiboot_info *mbi) {
     memset(bitmap, 0xFF, sizeof bitmap);     /* everything used until proven usable */
 
     if (mbi->flags & MB_FLAG_MMAP) {
-        uint32_t p = mbi->mmap_addr;
-        while (p < mbi->mmap_addr + mbi->mmap_length) {
+        uint32_t p = (uint32_t)P2V(mbi->mmap_addr);           /* GRUB gives physical addresses */
+        while (p < (uint32_t)P2V(mbi->mmap_addr) + mbi->mmap_length) {
             struct multiboot_mmap_entry *e = (struct multiboot_mmap_entry *)p;
             if (map_count < MAX_MAP) {
                 map[map_count].addr = e->addr; map[map_count].len = e->len;
@@ -66,7 +67,7 @@ void pmm_init(struct multiboot_info *mbi) {
     }
 
     pmm_reserve(0, 0x100000);                                        /* first 1 MB  */
-    pmm_reserve((uint32_t)kernel_start, (uint32_t)kernel_end);      /* the kernel  */
+    pmm_reserve(V2P(kernel_start), V2P(kernel_end));                /* the kernel  */
     next_hint = 0x100000 / PAGE_SIZE;
 }
 
@@ -117,8 +118,8 @@ uint32_t pmm_total_frames(void)    { return total_frames; }
 uint32_t pmm_used_frames(void)     { return used_frames; }
 uint32_t pmm_highest_address(void) { return highest; }
 
-/* Paging identity-maps only the first 1 GB, so frames above that are
- * unreachable for the kernel: take them out of the pool. */
+/* The kernel maps only the first 768 MB of RAM (at KERNEL_BASE), so frames
+ * above that are unreachable for it: take them out of the pool. */
 void pmm_limit(uint32_t max_addr) {
     if (highest <= max_addr) return;
     for (uint32_t f = max_addr / PAGE_SIZE; f < highest / PAGE_SIZE; f++)

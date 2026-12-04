@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     print("open of a missing file: "); print(strerror(sys_open("nope.txt", O_READ))); print("\n");
     print("read from a bad fd:     "); print(strerror(sys_read(42, buf, 1))); print("\n");
     fd = sys_open(name, O_READ);
-    print("read into kernel memory: "); print(strerror(sys_read(fd, (void *)0x100000, 16))); print("\n");
+    print("read into kernel memory: "); print(strerror(sys_read(fd, (void *)0xC0100000, 16))); print("\n");
     print("read over my own code:   "); print(strerror(sys_read(fd, (void *)main, 16))); print("\n");
     sys_close(fd);
 

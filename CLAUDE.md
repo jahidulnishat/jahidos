@@ -38,7 +38,7 @@ mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, "quoted" args, parser) commands.c (command table, 2-column help)
                fs_commands.c (cwd + ls cd pwd mkdir cat write cp rm df)
-user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c hello.c count.c busy.c files.c fstest.c
+user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c vmtest.c hello.c count.c busy.c files.c fstest.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`), synctest.c
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
@@ -74,9 +74,14 @@ docs/screenshots/  PNGs for the README
   memory map; first 1 MB and `kernel_start..kernel_end` (linker symbols) are reserved. Returns 0 on failure.
 - `mm/heap.c` = first-fit list of 16-byte headers (magic values catch bad/double kfree -> panic), merges
   adjacent free blocks, grows by >= 64 frames from the PMM.
-- Paging (`arch/i386/paging.c`): identity map 0 .. end of RAM (rounded to 4 MB), so physical == virtual.
-  Page 0 is NOT mapped: NULL dereference -> page fault, panic screen shows CR2. Order in kernel_main:
-  pmm_init -> paging_init -> heap_init. Page tables come from the PMM before paging is switched on.
+- Higher-half kernel (Phase 17, layout in `include/arch/memlayout.h`): linked at 0xC0100000, loaded at 1 MB
+  (linker.ld `AT(...)`, ENTRY = virtual `_start`; GRUB converts it). boot.asm turns paging on with a boot
+  directory of 4 MB PSE pages (first 64 MB mapped low + high), jumps high. `paging_init` then maps ALL RAM
+  (max 768 MB, `KERNEL_PHYS_MAX`) at 0xC0000000 + phys with 4 KB pages and drops the low map.
+  PHYSICAL ADDRESSES ARE NOT POINTERS: use `P2V(phys)` / `V2P(ptr)` (PMM frames, page tables, multiboot
+  info/mmap/modules from GRUB, VGA 0xB8000, ELF copies). First 4 MB never mapped: NULL -> page fault.
+  0xF0000000-0xF0FFFFFF = MMIO window (`paging_map_mmio`), its tables pre-created at boot.
+  Order in kernel_main: pmm_init -> modules_init -> paging_init -> heap_init.
 - Multitasking (`kernel/task.c`, `arch/i386/switch.asm`): up to 16 kernel threads, 8 KB kmalloc'ed stacks
   with a canary at the bottom (checked on every switch -> panic on overflow). Round robin, time slice 2 ticks,
   preempted from the timer IRQ via `task_tick()`. Task 0 = shell (boot stack), task 1 = idle (hlt + frees
@@ -121,15 +126,20 @@ docs/screenshots/  PNGs for the README
   `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes.
 - `kernel/modules.c` saves GRUB's modules and `pmm_reserve`s them; must run right after `pmm_init`.
 - `kernel/elf.c` validates every header field (untrusted input), maps PT_LOAD segments into the process's
-  directory (code read-only, data RW), copies through the identity map; .bss pages come pre-zeroed.
+  directory (code read-only, data RW), copies via P2V(frame); .bss pages come pre-zeroed.
 - System calls: `int 0x80` (IDT gate DPL 3), number in EAX, args EBX/ECX/EDX, result in EAX.
   Numbers in `include/kernel/syscall.h`. Every user pointer is checked with `paging_user_can_access()`.
 - TSS (`arch/i386/tss.c`, GDT entry 5): scheduler sets `esp0` = top of the next task's kernel stack.
 - Exceptions with `(cs & 3) == 3` -> `process_crash()` kills the process; kernel faults still panic.
-- Address spaces (Phase 11): 0-1 GB = kernel identity map, page tables built at boot and SHARED by every
-  page directory (never add kernel tables after boot). 1-3 GB = private per process (`paging_map`,
-  `paging_alloc_user`, `paging_destroy_directory`). PMM is limited to < 1 GB (`pmm_limit`) so the kernel
-  can always reach a frame through the identity map. `task->page_dir` is loaded by the scheduler.
+- Address spaces: PDEs 768-1023 (>= 3 GB) = kernel, page tables built at boot and SHARED by every page
+  directory (never add kernel tables after boot). 4 MB - 3 GB = private per process (`paging_map`,
+  `paging_alloc_user`, `paging_unmap_user`, `paging_destroy_directory`). `task->page_dir` is loaded by the
+  scheduler. Programs are linked at 0x40000000.
+- Demand paging (Phase 17): heap = [heap_start (end of ELF), brk), moved by SYS_SBRK (ulib malloc/free);
+  stack = 1 MB below 0xC0000000, only the top page mapped at start. Not-present ring-3 faults in those
+  ranges -> `process_page_fault` maps a zeroed frame (isr.c). Syscall pointer checks call the same
+  `lazy_map` via `paging_set_lazy_handler`. Heap stops 1 MB below the stack area (overflow = crash).
+  SYS_MEMINFO / `ps` MEMORY column = mapped user pages.
 - A process's address space is freed only after its task is dead and switched away: foreground by
   `process_wait`, background (`&`) by `process_reap()` in the idle task. `vga_putc` is irq-safe.
 - RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
@@ -155,5 +165,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 14 — mutex + semaphore (wait channels), console lock, FS lock, `synctest` (v0.14)
 - [x] Phase 15 — FAT subdirectories + long names, cd/pwd/mkdir, file syscalls (open/read/write/close...), `files` `fstest` (v0.15)
 - [x] Phase 16 — stdin for user programs, Ctrl+C + deferred kill, spawn/wait, argc/argv, user shell `sh` + ls cat echo mkdir rm guess (v0.16)
+- [x] Phase 17 — higher-half kernel (0xC0000000), P2V/V2P, MMIO window, demand paging: sbrk + malloc, lazy stack growth, `vmtest` (v0.17)
 
-Current version: **v0.16**
+Current version: **v0.17**

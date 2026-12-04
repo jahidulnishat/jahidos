@@ -28,6 +28,15 @@ static const char *exception_names[32] = {
 void isr_handler(struct registers *r) {
     if (r->int_no == 0x80) { syscall_handler(r); process_check_kill(r); return; }
 
+    /* Page fault in ring 3 on a heap/stack page that is simply not there yet:
+     * map it and return - the CPU retries the instruction (demand paging).
+     * err_code bit 0 = 0 means "not present" (not a protection violation). */
+    if (r->int_no == 14 && (r->cs & 3) == 3 && !(r->err_code & 1)) {
+        uint32_t cr2;
+        __asm__ volatile ("mov %%cr2, %0" : "=r"(cr2));
+        if (process_page_fault(cr2)) { process_check_kill(r); return; }
+    }
+
     const char *name = r->int_no < 32 ? exception_names[r->int_no] : "Unknown";
     /* A user program (ring 3) crashed: kill only that process, not the OS */
     if ((r->cs & 3) == 3) process_crash(r, name);

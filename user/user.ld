@@ -1,6 +1,6 @@
 /* user.ld - linker script for user programs (separate ELF executables).
- * Every program is loaded at 0x40000000, the start of the private user
- * space of its own process. Code and data go on separate pages, so the
+ * Every program is loaded at 0x40000000, inside the private user space
+ * (4 MB - 3 GB) of its own process. Code and data go on separate pages, so the
  * loader can make code read-only. */
 ENTRY(_start)
 

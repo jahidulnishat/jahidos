@@ -8,7 +8,7 @@
 
 struct module {
     char     name[MODULE_NAME_LEN];
-    uint32_t start;                      /* physical == virtual (identity map) */
+    uint32_t start;                      /* kernel (virtual) address of the file */
     uint32_t size;
 };
 

@@ -34,7 +34,8 @@
 #include "lib/string.h"
 
 #define MAX_PROCESSES    8
-#define USER_STACK_SIZE  (16 * 1024)
+#define STACK_BOTTOM     (USER_STACK_TOP - USER_STACK_MAX)
+#define HEAP_LIMIT       (STACK_BOTTOM - 1024 * 1024)   /* keep a gap: a stack overflow must fault */
 #define MAX_PROGRAM_SIZE (1024 * 1024)
 #define MAX_ARGS_LEN     128             /* the argument string */
 #define MAX_ARGV         16
@@ -47,6 +48,8 @@ struct process {
     int exit_code;
     uint32_t *dir;                               /* the process's page directory */
     uint32_t entry;                              /* from the ELF header */
+    uint32_t heap_start, brk;                    /* heap = [heap_start, brk), grown by sbrk */
+    uint32_t faults;                             /* pages mapped on demand */
     char cwd[FAT_PATH_MAX];                      /* current directory */
     struct file *files[MAX_FILES];               /* fd 3.. = files[0..] */
     int parent;                                  /* task id of whoever started it (0 = kernel shell) */
@@ -171,13 +174,15 @@ int process_spawn(const char *name, const char *args, const char *cwd, int detac
 
     p->dir = paging_new_directory();
     if (!p->dir) { p->used = 0; if (must_free) kfree((void *)image); return -2; }
-    if (!paging_alloc_user(p->dir, USER_STACK_TOP - USER_STACK_SIZE, USER_STACK_SIZE,
-                           PAGE_USER | PAGE_WRITE)) {
+    /* only the top stack page now (argv goes there); the rest comes on demand */
+    if (!paging_alloc_user(p->dir, USER_STACK_TOP - PAGE_SIZE, PAGE_SIZE, PAGE_USER | PAGE_WRITE)) {
         reclaim(p);
         if (must_free) kfree((void *)image);
         return -2;
     }
-    int err = elf_load(p->dir, image, size, &p->entry);
+    uint32_t end;
+    int err = elf_load(p->dir, image, size, &p->entry, &end);
+    p->heap_start = p->brk = (end + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
     if (must_free) kfree((void *)image);
     if (err != ELF_OK) { last_error = elf_strerror(err); reclaim(p); return -3; }
 
@@ -224,8 +229,11 @@ static int ctrl_c(void) {
     return 1;
 }
 
+static int lazy_map(uint32_t addr);
+
 void process_init(void) {
     kbd_set_ctrl_c_hook(ctrl_c);
+    paging_set_lazy_handler(lazy_map);       /* syscalls may touch not-yet-mapped pages */
 }
 
 /* Called on the way back to ring 3 (end of a system call or interrupt):
@@ -321,4 +329,49 @@ struct file **process_files(void) {
 
 char *process_cwd(void) {
     return ((struct process *)task_current()->arg)->cwd;
+}
+
+/* ---------------- demand paging ---------------- */
+
+/* A user page is missing. If it belongs to the heap or the stack area,
+ * give it a fresh zeroed frame now and return 1: the program never knows
+ * the page was not there. Anything else (a bad pointer) returns 0. */
+static int lazy_map(uint32_t addr) {
+    struct task *me = task_current();
+    if (!me || me->ring != 3) return 0;
+    struct process *p = me->arg;
+    uint32_t page = addr & ~(PAGE_SIZE - 1);
+    int heap  = page >= p->heap_start && page < p->brk;
+    int stack = page >= STACK_BOTTOM && page < USER_STACK_TOP;
+    if (!heap && !stack) return 0;
+    if (paging_virt_to_phys(p->dir, page)) return 0;       /* present: a real protection fault */
+    if (!paging_alloc_user(p->dir, page, PAGE_SIZE, PAGE_USER | PAGE_WRITE)) return 0;   /* no RAM */
+    p->faults++;
+    return 1;
+}
+
+int process_page_fault(uint32_t addr) {
+    return lazy_map(addr);
+}
+
+/* SYS_SBRK: move the end of the heap by `increment` bytes; returns the
+ * old end. Growing costs nothing until the pages are touched. Shrinking
+ * gives whole pages back to the PMM. */
+int32_t process_sbrk(int32_t increment) {
+    struct process *p = task_current()->arg;
+    uint32_t old = p->brk, now = old + (uint32_t)increment;
+    if (increment > 0 && (now < old || now > HEAP_LIMIT)) return ENOMEM;
+    if (increment < 0 && (now > old || now < p->heap_start)) return EINVAL;
+    if (increment < 0) {
+        uint32_t from = (now + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+        for (uint32_t a = from; a < old; a += PAGE_SIZE) paging_unmap_user(p->dir, a);
+    }
+    p->brk = now;
+    return (int32_t)old;
+}
+
+/* For ps: memory of a process in KB (mapped user pages), -1 if not a process */
+int process_memory_kb(int task_id) {
+    struct process *p = find(task_id);
+    return p && !p->done ? (int)(paging_user_pages(p->dir) * 4) : -1;
 }

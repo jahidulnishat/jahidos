@@ -30,6 +30,12 @@ int32_t  sys_spawn(const char *prog, const char *args, int flags) {
 }
 int32_t  sys_wait(int32_t pid)                  { return syscall(SYS_WAIT, (uint32_t)pid, 0, 0); }
 
+void *sys_sbrk(int32_t inc) {
+    int32_t r = syscall(SYS_SBRK, (uint32_t)inc, 0, 0);
+    return (r < 0 && r > -100) ? (void *)-1 : (void *)r;   /* heap addresses are < 3 GB */
+}
+int32_t  sys_meminfo(void)                      { return syscall(SYS_MEMINFO, 0, 0, 0); }
+
 void sys_exit(int code) {
     syscall(SYS_EXIT, (uint32_t)code, 0, 0);
     for (;;) { }                    /* never reached */
@@ -61,6 +67,64 @@ void *memset(void *dst, int c, size_t n) {
     uint8_t *d = dst;
     while (n--) *d++ = (uint8_t)c;
     return dst;
+}
+
+/* ---- malloc / free ----
+ * The heap is one growing region from sbrk. Blocks lie back to back, each
+ * with a 16-byte header; free blocks are reused (first fit), split when
+ * much too big, and merged with a free neighbour. */
+struct mblock {
+    uint32_t size;                  /* bytes after the header */
+    uint32_t free;
+    struct mblock *next;            /* the next block in memory, or 0 */
+    uint32_t magic;
+};
+#define MBLOCK_MAGIC 0x4D454D21     /* "MEM!" */
+#define MIN_GROW     (16 * 1024)
+static struct mblock *heap_first, *heap_last;
+
+void *malloc(size_t size) {
+    if (size == 0 || size > 0x40000000) return 0;
+    size = (size + 15) & ~(size_t)15;
+    for (struct mblock *b = heap_first; b; b = b->next) {
+        if (!b->free || b->size < size) continue;
+        if (b->size >= size + sizeof(struct mblock) + 64) {          /* split */
+            struct mblock *rest = (struct mblock *)((uint8_t *)(b + 1) + size);
+            rest->size = b->size - size - sizeof(struct mblock);
+            rest->free = 1; rest->next = b->next; rest->magic = MBLOCK_MAGIC;
+            if (heap_last == b) heap_last = rest;
+            b->next = rest; b->size = size;
+        }
+        b->free = 0;
+        return b + 1;
+    }
+    uint32_t grow = size + sizeof(struct mblock);                     /* nothing fits: grow */
+    if (grow < MIN_GROW) grow = MIN_GROW;
+    struct mblock *b = sys_sbrk((int32_t)grow);
+    if (b == (void *)-1) return 0;
+    b->size = grow - sizeof(struct mblock);
+    b->free = 1; b->next = 0; b->magic = MBLOCK_MAGIC;
+    if (heap_last) heap_last->next = b; else heap_first = b;
+    heap_last = b;
+    if (heap_last != heap_first) {                /* merge with a free block just before it */
+        struct mblock *p = heap_first;
+        while (p->next != b) p = p->next;
+        if (p->free) { p->size += sizeof(struct mblock) + b->size; p->next = 0; heap_last = p; }
+    }
+    return malloc(size);                          /* now it fits */
+}
+
+void free(void *ptr) {
+    if (!ptr) return;
+    struct mblock *b = (struct mblock *)ptr - 1;
+    if (b->magic != MBLOCK_MAGIC || b->free) { print("free(): bad pointer\n"); sys_exit(EXIT_CRASHED); }
+    b->free = 1;
+    for (struct mblock *p = heap_first; p; p = p->next)      /* merge free neighbours */
+        while (p->free && p->next && p->next->free) {
+            if (p->next == heap_last) heap_last = p;
+            p->size += sizeof(struct mblock) + p->next->size;
+            p->next = p->next->next;
+        }
 }
 
 /* ---- printing ---- */

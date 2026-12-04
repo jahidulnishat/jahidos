@@ -2,6 +2,7 @@
  * kernel_main() only brings the machine up, one subsystem at a time,
  * in the right order. The real work lives in the other folders.
  */
+#include "arch/memlayout.h"
 #include <stdint.h>
 #include "kernel/multiboot.h"
 #include "kernel/version.h"
@@ -70,7 +71,8 @@ static void banner(void) {
 }
 
 /* ---------- Entry point (called from boot/boot.asm) ---------- */
-void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
+void kernel_main(uint32_t magic, uint32_t mbi_phys) {
+    struct multiboot_info *mbi = P2V(mbi_phys);   /* GRUB passes a physical address */
     vga_set_color(LIGHT_GREY, BLACK);
     vga_clear();
     vga_status_bar("JahidOS v" JAHIDOS_VERSION);
@@ -113,7 +115,7 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
               pmm_total_frames() * 4 / 1024, pmm_total_frames() - pmm_used_frames());
     ok(msg);
     paging_init();
-    ksnprintf(msg, sizeof msg, "Paging on: %u MB identity-mapped, NULL page guarded",
+    ksnprintf(msg, sizeof msg, "Paging: higher-half kernel, %u MB RAM at 0xC0000000",
               paging_mapped_bytes() / (1024 * 1024));
     ok(msg);
     heap_init();

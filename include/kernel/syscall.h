@@ -25,7 +25,9 @@
 #define SYS_SEEK    14    /* seek(fd, position)                  new position    */
 #define SYS_SPAWN   15    /* spawn(program, args, flags)         pid (task id)   */
 #define SYS_WAIT    16    /* wait(pid): a foreground child       its exit code   */
-#define SYS_COUNT   17
+#define SYS_SBRK    17    /* sbrk(increment): grow/shrink heap   old heap end    */
+#define SYS_MEMINFO 18    /* meminfo()                           KB mapped for me */
+#define SYS_COUNT   19
 
 /* spawn() flags */
 #define SPAWN_BACKGROUND 1   /* do not wait for it (like `prog &`); wait() is not allowed */

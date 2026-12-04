@@ -91,8 +91,8 @@ static void cmd_mem(int argc, char **argv) {
     kprintf("Kernel heap:\n");
     kprintf("  Size:  %6u KB, in use: %u bytes in %u blocks, %u free blocks\n",
             h.size / 1024, h.used, h.blocks_used, h.blocks_free);
-    kprintf("Paging: %s, kernel %u MB identity-mapped (%u tables), user space 1-3 GB\n",
-            paging_enabled() ? "on" : "off", paging_mapped_bytes() / (1024 * 1024), paging_tables());
+    kprintf("Paging: kernel at 0xC0000000 + RAM (%u MB, %u tables); user space 4 MB - 3 GB\n",
+            paging_mapped_bytes() / (1024 * 1024), paging_tables());
     kprintf("Type 'mem map' for the BIOS memory map.\n");
 }
 
@@ -206,12 +206,14 @@ static void cmd_ps(int argc, char **argv) {
     (void)argc; (void)argv;
     uint32_t total = 0;
     for (int i = 0; i < MAX_TASKS; i++) total += task_get(i)->cpu_ticks;
-    kprintf("  ID  NAME          RING STATE      CPU TICKS   CPU%%\n");
+    kprintf("  ID  NAME          RING STATE      CPU TICKS   CPU%%   MEMORY\n");
     for (int i = 0; i < MAX_TASKS; i++) {
         const struct task *t = task_get(i);
         if (t->state == TASK_UNUSED) continue;
-        kprintf("  %-3d %-13s %-4u %-10s %9u   %3u%%\n", t->id, t->name, t->ring, task_state_name(t->state),
+        kprintf("  %-3d %-13s %-4u %-10s %9u   %3u%%", t->id, t->name, t->ring, task_state_name(t->state),
                 t->cpu_ticks, total ? t->cpu_ticks * 100 / total : 0);
+        int kb = process_memory_kb(t->id);
+        if (kb >= 0) kprintf("  %5d KB\n", kb); else kprintf("        -\n");
     }
 }
 

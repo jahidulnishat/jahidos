@@ -2,7 +2,7 @@
  * The kernel must stop it every time - and survive. */
 #include "user/ulib.h"
 
-#define KERNEL_ADDRESS 0x00100000      /* where the kernel's code starts */
+#define KERNEL_ADDRESS 0xC0100000      /* where the kernel's code starts (higher half) */
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;

@@ -14,7 +14,7 @@
 #include "mm/pmm.h"
 #include "lib/string.h"
 
-#define USER_STACK_RESERVE (64 * 1024)     /* keep the top of user space for the stack */
+#define USER_STACK_RESERVE (USER_STACK_MAX + 1024 * 1024)   /* the stack area + a gap */
 
 struct elf_header {
     uint8_t  ident[16];                    /* 7F 'E' 'L' 'F', class, endianness, ... */
@@ -34,17 +34,18 @@ struct elf_phdr {
 #define PF_W      2
 
 /* Copy bytes into another address space: find each page's physical frame
- * and write it through the kernel's identity map. */
+ * and write it through the kernel's map of all RAM (P2V). */
 static void copy_to_space(uint32_t *dir, uint32_t vaddr, const uint8_t *src, uint32_t n) {
     while (n) {
         uint32_t chunk = PAGE_SIZE - (vaddr & (PAGE_SIZE - 1));
         if (chunk > n) chunk = n;
-        memcpy((void *)paging_virt_to_phys(dir, vaddr), src, chunk);
+        memcpy(P2V(paging_virt_to_phys(dir, vaddr)), src, chunk);
         vaddr += chunk; src += chunk; n -= chunk;
     }
 }
 
-int elf_load(uint32_t *dir, const uint8_t *data, uint32_t size, uint32_t *entry) {
+int elf_load(uint32_t *dir, const uint8_t *data, uint32_t size, uint32_t *entry, uint32_t *end) {
+    *end = 0;
     const struct elf_header *h = (const struct elf_header *)data;
     if (size < sizeof *h || h->ident[0] != 0x7F || h->ident[1] != 'E' ||
         h->ident[2] != 'L' || h->ident[3] != 'F')
@@ -72,6 +73,7 @@ int elf_load(uint32_t *dir, const uint8_t *data, uint32_t size, uint32_t *entry)
         if (!paging_alloc_user(dir, p->vaddr, p->memsz, flags)) return ELF_NO_MEMORY;
         copy_to_space(dir, p->vaddr, data + p->offset, p->filesz);   /* .bss: already zero */
 
+        if (p->vaddr + p->memsz > *end) *end = p->vaddr + p->memsz;   /* the heap starts after it */
         if ((p->flags & PF_X) && h->entry >= p->vaddr && h->entry < p->vaddr + p->memsz)
             entry_ok = 1;
     }

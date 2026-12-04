@@ -5,11 +5,12 @@
  * Optionally row 0 is a status bar (title + clock). Then normal text
  * lives in rows 1-24 and scrolling never touches the bar.
  */
+#include "arch/memlayout.h"
 #include "drivers/vga.h"
 #include "arch/io.h"
 #include "arch/irq.h"
 
-static volatile uint16_t *const VGA = (uint16_t *)0xB8000;
+static volatile uint16_t *const VGA = (uint16_t *)(KERNEL_BASE + 0xB8000);   /* physical 0xB8000 */
 
 static int row, col;
 static int top = 0;                    /* first text row: 0, or 1 with status bar */

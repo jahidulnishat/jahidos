@@ -12,6 +12,7 @@
  */
 #include "mm/heap.h"
 #include "mm/pmm.h"
+#include "arch/memlayout.h"
 #include "kernel/panic.h"
 #include "arch/irq.h"
 
@@ -42,7 +43,7 @@ static int grow(size_t need) {
     uint32_t addr = pmm_alloc_frames(frames);
     if (!addr) return 0;
 
-    struct block *b = (struct block *)addr;
+    struct block *b = P2V(addr);              /* frames are physical: use the kernel's view */
     b->size  = frames * PAGE_SIZE - sizeof(struct block);
     b->magic = MAGIC_FREE;
     b->next  = 0;

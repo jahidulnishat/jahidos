@@ -27,6 +27,12 @@ int32_t  sys_chdir(const char *path);
 int32_t  sys_getcwd(char *buf, uint32_t size);
 int32_t  sys_spawn(const char *program, const char *args, int flags);   /* pid */
 int32_t  sys_wait(int32_t pid);     /* exit code (EXIT_KILLED after Ctrl+C) */
+void    *sys_sbrk(int32_t increment);   /* old end of the heap, or (void *)-1 */
+int32_t  sys_meminfo(void);         /* KB of memory mapped for this process */
+
+/* ---- memory: a heap on top of sbrk (pages arrive on first touch) ---- */
+void    *malloc(size_t size);       /* 16-byte aligned, 0 if out of memory */
+void     free(void *ptr);
 
 /* ---- helpers ---- */
 void     print(const char *s);
