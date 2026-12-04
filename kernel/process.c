@@ -2,14 +2,13 @@
  *
  * A process = a kernel task (with a kernel stack for interrupts and system
  * calls) + its OWN address space (page directory) + a program running in
- * ring 3. In its private user space (1-3 GB) it gets:
- *   USER_SPACE_START (0x40000000)   one private data page
+ * ring 3. Its private user space (1-3 GB) holds:
+ *   from 0x40000000                 the program, copied from its ELF file
  *   just below USER_STACK_TOP       a 16 KB user stack
  * Another process uses the same virtual addresses but gets different
  * physical frames: processes cannot see each other's memory.
  *
- * The program code itself (the built-in programs in the .user section)
- * is still shared and lives in kernel space.
+ * Programs are ELF files that GRUB loaded as modules (see modules.c).
  */
 #include "kernel/process.h"
 #include "kernel/task.h"
@@ -18,36 +17,22 @@
 #include "arch/paging.h"
 #include "arch/irq.h"
 #include "mm/pmm.h"
+#include "kernel/modules.h"
+#include "kernel/elf.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
 
 #define MAX_PROCESSES    8
 #define USER_STACK_SIZE  (16 * 1024)
-#define USER_DATA_PAGE   USER_SPACE_START
 
 extern void enter_user_mode(uint32_t eip, uint32_t esp);   /* usermode.asm */
-
-/* The programs (in the user/ folder) and the stub they return into */
-extern void hello_main(void), count_main(void), busy_main(void), evil_main(void),
-            hack_main(void), secret_main(void);
-extern void user_exit_trampoline(void);         /* user/ulib.c: calls exit(0) */
-
-static const struct { const char *name; void (*entry)(void); const char *about; } programs[] = {
-    { "hello",  hello_main,  "say hello from ring 3, show PID and privilege level" },
-    { "count",  count_main,  "count to 10 using the sleep system call" },
-    { "busy",   busy_main,   "burn CPU in ring 3 for 3 s (timer preemption)" },
-    { "secret", secret_main, "keep a secret in private memory (run several with &)" },
-    { "evil",   evil_main,   "try to read kernel memory (gets killed!)" },
-    { "hack",   hack_main,   "try the privileged 'cli' instruction (gets killed!)" },
-};
-#define PROGRAM_COUNT (int)(sizeof programs / sizeof programs[0])
 
 struct process {
     int used, done, detached;
     int task_id;
     int exit_code;
     uint32_t *dir;                               /* the process's page directory */
-    void (*entry)(void);
+    uint32_t entry;                              /* from the ELF header */
 };
 static struct process procs[MAX_PROCESSES];
 
@@ -71,15 +56,16 @@ static void process_start(void *arg) {
     me->page_dir = p->dir;                       /* the scheduler will keep loading it */
     paging_switch(p->dir);
 
-    uint32_t *sp = (uint32_t *)USER_STACK_TOP;   /* now mapped: we are in our own space */
-    *--sp = (uint32_t)user_exit_trampoline;      /* where main() "returns" to */
-    enter_user_mode((uint32_t)p->entry, (uint32_t)sp);
+    /* _start never returns (it calls exit), so the stack starts empty */
+    enter_user_mode(p->entry, USER_STACK_TOP - 16);
 }
 
+static int last_elf_error;
+const char *process_last_error(void) { return elf_strerror(last_elf_error); }
+
 int process_spawn(const char *name, int detached) {
-    int prog = -1;
-    for (int i = 0; i < PROGRAM_COUNT; i++) if (strcmp(name, programs[i].name) == 0) prog = i;
-    if (prog < 0) return -1;
+    const struct module *m = modules_find(name);
+    if (!m) return -1;
 
     struct process *p = 0;
     uint32_t irq = irq_save();
@@ -90,16 +76,16 @@ int process_spawn(const char *name, int detached) {
 
     p->dir = paging_new_directory();
     if (!p->dir) { p->used = 0; return -2; }
-    uint32_t flags = PAGE_USER | PAGE_WRITE;
-    if (!paging_alloc_user(p->dir, USER_STACK_TOP - USER_STACK_SIZE, USER_STACK_SIZE, flags) ||
-        !paging_alloc_user(p->dir, USER_DATA_PAGE, PAGE_SIZE, flags)) {
+    if (!paging_alloc_user(p->dir, USER_STACK_TOP - USER_STACK_SIZE, USER_STACK_SIZE,
+                           PAGE_USER | PAGE_WRITE)) {
         reclaim(p);
         return -2;
     }
+    last_elf_error = elf_load(p->dir, (const uint8_t *)m->start, m->size, &p->entry);
+    if (last_elf_error != ELF_OK) { reclaim(p); return -3; }
 
     p->detached = detached;
-    p->entry = programs[prog].entry;
-    p->task_id = task_create(programs[prog].name, process_start, p, on_exit);
+    p->task_id = task_create(m->name, process_start, p, on_exit);
     if (p->task_id < 0) { reclaim(p); return -2; }
     return p->task_id;
 }
@@ -129,12 +115,13 @@ void process_reap(void) {
 }
 
 void process_list(void) {
-    kprintf("User programs (run in ring 3, add & to run in the background):\n");
-    for (int i = 0; i < PROGRAM_COUNT; i++) {
+    kprintf("User programs (ELF files loaded by GRUB; add & to run in the background):\n");
+    for (int i = 0; i < modules_count(); i++) {
+        const struct module *m = modules_get(i);
         vga_set_fg(YELLOW);
-        kprintf("  %-8s", programs[i].name);
+        kprintf("  %-8s", m->name);
         vga_set_fg(LIGHT_GREY);
-        kprintf("%s\n", programs[i].about);
+        kprintf("%6u bytes at 0x%08X\n", m->size, m->start);
     }
 }
 

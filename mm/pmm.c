@@ -33,7 +33,7 @@ static inline void set(uint32_t f)   {        bitmap[f / 32] |= (1u << (f % 32))
 static inline void clear(uint32_t f) {        bitmap[f / 32] &= ~(1u << (f % 32)); }
 
 /* Mark frames covering [start, end) as used. Counts only usable frames. */
-static void reserve(uint32_t start, uint32_t end) {
+void pmm_reserve(uint32_t start, uint32_t end) {
     for (uint32_t f = start / PAGE_SIZE; f < (end + PAGE_SIZE - 1) / PAGE_SIZE && f < MAX_FRAMES; f++)
         if (!test(f)) { set(f); used_frames++; }
 }
@@ -65,8 +65,8 @@ void pmm_init(struct multiboot_info *mbi) {
         for (uint32_t f = 0x100000 / PAGE_SIZE; f < highest / PAGE_SIZE; f++) { clear(f); total_frames++; }
     }
 
-    reserve(0, 0x100000);                                        /* first 1 MB  */
-    reserve((uint32_t)kernel_start, (uint32_t)kernel_end);      /* the kernel  */
+    pmm_reserve(0, 0x100000);                                        /* first 1 MB  */
+    pmm_reserve((uint32_t)kernel_start, (uint32_t)kernel_end);      /* the kernel  */
     next_hint = 0x100000 / PAGE_SIZE;
 }
 

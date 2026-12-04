@@ -3,7 +3,8 @@
 #define KERNEL_PROCESS_H
 #include "arch/idt.h"
 
-int  process_spawn(const char *name, int detached);   /* task id; -1 unknown; -2 no room/memory */
+int  process_spawn(const char *name, int detached);   /* task id; -1 unknown; -2 no room/memory; -3 bad ELF */
+const char *process_last_error(void);   /* why the last spawn returned -3 */
 int  process_wait(int id);              /* wait for it to end (Esc kills it); exit code */
 void process_list(void);                /* print the available programs */
 void process_reap(void);                /* free ended background processes (idle task) */

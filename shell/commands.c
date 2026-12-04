@@ -233,6 +233,7 @@ static void cmd_run(int argc, char **argv) {
     if (argc != 2 && !background) { kprintf("Usage: run <program> [&]\n"); process_list(); return; }
     int id = process_spawn(argv[1], background);
     if (id == -1) { kprintf("No program called '%s'.\n", argv[1]); process_list(); return; }
+    if (id == -3) { kprintf("Cannot load '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
     if (background) { kprintf("[%d] %s started in the background\n", id, argv[1]); return; }
     int code = process_wait(id);

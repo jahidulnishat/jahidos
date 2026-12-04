@@ -14,9 +14,9 @@
  * the same virtual address and get different physical frames, so they
  * cannot see or damage each other's memory.
  *
- * A page is usable from ring 3 only if its page table entry has the USER
- * bit. Kernel pages never have it (except the old .user section that
- * holds the built-in programs).
+ * A page is usable from ring 3 only if BOTH its directory entry and its
+ * table entry have the USER bit. Kernel entries never have it, so ring 3
+ * cannot touch a single byte of kernel memory.
  */
 #include "arch/paging.h"
 #include "mm/pmm.h"
@@ -28,8 +28,6 @@
 #define TABLE_SPAN   (ENTRIES * PAGE_SIZE)          /* 4 MB per page table */
 #define KERNEL_PDES  (int)(USER_SPACE_START >> 22)     /* directory entries 0..255 = kernel */
 #define USER_PDE_END (int)(USER_SPACE_END >> 22)       /* entries 256..767 = user space */
-
-extern char user_start[], user_end[];             /* from boot/linker.ld */
 
 static uint32_t *kernel_dir;
 static uint32_t mapped, tables;
@@ -60,8 +58,7 @@ void paging_init(void) {
         if (!(kernel_dir[di] & PAGE_PRESENT)) {
             uint32_t *t = new_table();
             if (!t) panic("paging: out of memory for page tables");
-            /* USER in the directory entry: the table entries alone decide */
-            kernel_dir[di] = (uint32_t)t | PAGE_PRESENT | PAGE_WRITE | PAGE_USER;
+            kernel_dir[di] = (uint32_t)t | PAGE_PRESENT | PAGE_WRITE;   /* kernel only */
             tables++;
         }
         uint32_t *table = (uint32_t *)(kernel_dir[di] & ~0xFFF);
@@ -69,7 +66,6 @@ void paging_init(void) {
             table[ti] = addr | PAGE_PRESENT | PAGE_WRITE;
     }
     mapped = end;
-    paging_set_user((uint32_t)user_start, user_end - user_start, 1);
 
     /* CR3 = page directory, then set the PG bit (31) in CR0 */
     load_cr3(kernel_dir);
@@ -100,15 +96,6 @@ static uint32_t *pte(uint32_t *dir, uint32_t addr) {
     uint32_t pde = dir[addr >> 22];
     if (!(pde & PAGE_PRESENT)) return 0;
     return &((uint32_t *)(pde & ~0xFFF))[(addr >> 12) & 0x3FF];
-}
-
-void paging_set_user(uint32_t addr, uint32_t size, int user) {
-    for (uint32_t a = addr & ~0xFFF; a < addr + size; a += PAGE_SIZE) {
-        uint32_t *e = pte(kernel_dir, a);
-        if (!e || !(*e & PAGE_PRESENT)) continue;
-        if (user) *e |= PAGE_USER; else *e &= ~PAGE_USER;
-        if (enabled) __asm__ volatile ("invlpg (%0)" : : "r"(a) : "memory");   /* forget the old entry */
-    }
 }
 
 /* ---------------- address spaces for processes ---------------- */

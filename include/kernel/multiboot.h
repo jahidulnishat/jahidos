@@ -5,6 +5,7 @@
 
 #define MULTIBOOT_MAGIC     0x2BADB002
 #define MB_FLAG_MEM         (1 << 0)   /* mem_lower / mem_upper valid */
+#define MB_FLAG_MODS        (1 << 3)   /* mods_* fields valid         */
 #define MB_FLAG_MMAP        (1 << 6)   /* mmap_* fields valid         */
 
 struct multiboot_info {
@@ -17,6 +18,13 @@ struct multiboot_info {
     uint32_t syms[4];
     uint32_t mmap_length;      /* bytes in the memory map */
     uint32_t mmap_addr;        /* address of the first entry */
+} __attribute__((packed));
+
+/* One module (file) that GRUB loaded into memory for us */
+struct multiboot_module {
+    uint32_t start, end;       /* where it is in physical memory */
+    uint32_t cmdline;          /* the text after the file name in grub.cfg */
+    uint32_t reserved;
 } __attribute__((packed));
 
 /* One memory map entry. `size` does NOT count itself. */

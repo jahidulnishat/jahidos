@@ -1,5 +1,5 @@
-/* ulib.c - system call wrappers and print helpers for user programs.
- * Compiled into the .user section (see boot/linker.ld). */
+/* ulib.c - start-up code, system call wrappers and print helpers.
+ * Linked into EVERY user program (see user/user.ld and the Makefile). */
 #define USER_CODE
 #include "user/ulib.h"
 #include "kernel/syscall.h"
@@ -21,8 +21,11 @@ void sys_exit(int code) {
     for (;;) { }                    /* never reached */
 }
 
-/* A program's main() returns here (process.c puts this address on the stack) */
-void user_exit_trampoline(void) { sys_exit(0); }
+/* The ELF entry point: the kernel jumps here in ring 3.
+ * Runs main() and passes its return value to exit(). */
+__attribute__((section(".text.start"))) void _start(void) {
+    sys_exit(main());
+}
 
 void print(const char *s) {
     uint32_t n = 0;
@@ -38,6 +41,13 @@ void print_num(int32_t v) {
     do { buf[--i] = '0' + u % 10; u /= 10; } while (u);
     if (v < 0) buf[--i] = '-';
     print(buf + i);
+}
+
+void print_hex(uint32_t v) {
+    char buf[11] = "0x";
+    for (int i = 0; i < 8; i++) buf[2 + i] = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 0xF];
+    buf[10] = '\0';
+    print(buf);
 }
 
 uint32_t get_cpl(void) {

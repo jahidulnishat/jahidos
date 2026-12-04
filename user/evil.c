@@ -4,7 +4,7 @@
 
 #define KERNEL_ADDRESS 0x00100000      /* where the kernel's code starts */
 
-void evil_main(void) {
+int main(void) {
     print("Evil program: I will steal kernel memory!\n");
 
     print("  1) Asking the kernel to print kernel memory for me... ");
@@ -14,4 +14,5 @@ void evil_main(void) {
     print("  2) Reading kernel memory directly...\n");
     volatile uint32_t secret = *(volatile uint32_t *)KERNEL_ADDRESS;   /* page fault! */
     print("  ...got it: "); print_num((int32_t)secret); print("  (this must never appear)\n");
+    return 0;
 }

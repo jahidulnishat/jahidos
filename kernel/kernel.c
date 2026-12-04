@@ -19,6 +19,7 @@
 #include "arch/paging.h"
 #include "arch/tss.h"
 #include "kernel/task.h"
+#include "kernel/modules.h"
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -103,6 +104,7 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ok("Interrupts enabled");
 
     pmm_init(mbi);
+    modules_init(mbi);                    /* reserve GRUB's modules before anything allocates */
     char msg[64];
     ksnprintf(msg, sizeof msg, "Page frame allocator: %u MB usable, %u frames free",
               pmm_total_frames() * 4 / 1024, pmm_total_frames() - pmm_used_frames());
@@ -113,6 +115,8 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ok(msg);
     heap_init();
     ok("Kernel heap (kmalloc / kfree)");
+    ksnprintf(msg, sizeof msg, "%d user programs loaded by GRUB (ELF modules)", modules_count());
+    ok(msg);
     task_init();
     ok("Multitasking: round-robin scheduler (shell + idle task)");
 

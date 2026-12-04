@@ -9,20 +9,10 @@ SECTIONS
     .text BLOCK(4K) : ALIGN(4K)
     {
         *(.multiboot)
-        EXCLUDE_FILE(build/user/*) *(.text .text.*)
+        *(.text .text.*)
     }
-    .rodata BLOCK(4K) : ALIGN(4K) { EXCLUDE_FILE(build/user/*) *(.rodata .rodata.*) }
-    .data   BLOCK(4K) : ALIGN(4K) { EXCLUDE_FILE(build/user/*) *(.data .data.*) }
-
-    /* User programs (the user/ folder): code AND data together, on their
-     * own pages. Only these pages are reachable from ring 3. */
-    .user   BLOCK(4K) : ALIGN(4K)
-    {
-        user_start = .;
-        build/user/*(.text .text.* .rodata .rodata.* .data .data.* .bss .bss.* COMMON)
-        . = ALIGN(4K);
-        user_end = .;
-    }
+    .rodata BLOCK(4K) : ALIGN(4K) { *(.rodata .rodata.*) }
+    .data   BLOCK(4K) : ALIGN(4K) { *(.data .data.*) }
 
     .bss    BLOCK(4K) : ALIGN(4K)
     {

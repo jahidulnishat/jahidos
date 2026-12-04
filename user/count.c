@@ -2,7 +2,7 @@
  * While it sleeps, other tasks get the CPU. Press Esc to stop it. */
 #include "user/ulib.h"
 
-void count_main(void) {
+int main(void) {
     print("Counting to 10 (press Esc to stop me):");
     for (int i = 1; i <= 10; i++) {
         print(" ");
@@ -10,5 +10,5 @@ void count_main(void) {
         sys_sleep(300);
     }
     print("\nDone!\n");
-    sys_exit(10);
+    return 10;
 }

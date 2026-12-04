@@ -1,7 +1,7 @@
 /* hello.c - the first user program: proves it really runs in ring 3 */
 #include "user/ulib.h"
 
-void hello_main(void) {
+int main(void) {
     print("Hello from user mode!\n");
     print("  My process ID (PID):        "); print_num(sys_getpid()); print("\n");
     print("  My privilege level (CPL):   "); print_num(get_cpl());
@@ -10,4 +10,5 @@ void hello_main(void) {
     print("  System uptime:              "); print_num(t / 100); print(".");
     print_num(t % 100 / 10); print(" s\n");
     print("Everything I print goes through the SYS_WRITE system call.\n");
+    return 0;
 }

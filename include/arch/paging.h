@@ -18,9 +18,6 @@ uint32_t  paging_mapped_bytes(void);        /* how much memory is identity-mappe
 uint32_t *paging_kernel_directory(void);
 uint32_t  paging_tables(void);              /* kernel page tables */
 
-/* Kernel pages: give (user=1) or take away (user=0) ring-3 access */
-void      paging_set_user(uint32_t addr, uint32_t size, int user);
-
 /* Address spaces */
 uint32_t *paging_new_directory(void);       /* kernel part shared, user part empty; NULL = no memory */
 void      paging_destroy_directory(uint32_t *dir);   /* frees all user pages; must not be active */
