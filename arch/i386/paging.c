@@ -153,14 +153,24 @@ void paging_destroy_directory(uint32_t *dir) {
     pmm_free_frame((uint32_t)dir);
 }
 
-int paging_user_can_access(uint32_t addr, uint32_t size) {
+static int user_check(uint32_t addr, uint32_t size, uint32_t need) {
     if (size == 0) return 1;
     if (addr + size < addr) return 0;                       /* wraps around 4 GB */
     uint32_t *dir = paging_current_directory();
     for (uint32_t a = addr & ~0xFFF; a < addr + size; a += PAGE_SIZE) {
         uint32_t *e = pte(dir, a);
-        if (!e || (*e & (PAGE_PRESENT | PAGE_USER)) != (PAGE_PRESENT | PAGE_USER)) return 0;
+        if (!e || (*e & need) != need) return 0;
         if (a + PAGE_SIZE < a) break;                       /* last page of memory */
     }
     return 1;
+}
+
+int paging_user_can_access(uint32_t addr, uint32_t size) {
+    return user_check(addr, size, PAGE_PRESENT | PAGE_USER);
+}
+
+/* The kernel ignores read-only pages (CR0.WP is off), so before it writes
+ * INTO user memory it must check that the program could write there too. */
+int paging_user_can_write(uint32_t addr, uint32_t size) {
+    return user_check(addr, size, PAGE_PRESENT | PAGE_USER | PAGE_WRITE);
 }

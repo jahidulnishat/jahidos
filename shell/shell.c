@@ -5,6 +5,7 @@
  * through the last few commands (history).
  */
 #include "shell/shell.h"
+#include "shell/fs_commands.h"
 #include "shell/commands.h"
 #include "drivers/keyboard.h"
 #include "drivers/vga.h"
@@ -24,7 +25,7 @@ static void prompt(void) {
     vga_set_color_raw(text_color);
     int bg = text_color >> 4;           /* green prompt, unless the background is green */
     vga_set_fg(bg == GREEN || bg == LIGHT_GREEN ? WHITE : LIGHT_GREEN);
-    kprintf("jahidos> ");
+    kprintf("jahidos:%s> ", fs_cwd());
     vga_set_color_raw(text_color);
 }
 
@@ -62,12 +63,19 @@ static void read_line(char *line) {
     }
 }
 
-/* Split "color 2 0" into argv = {"color", "2", "0"}. Changes `line` in place. */
+/* Split "color 2 0" into argv = {"color", "2", "0"}. Changes `line` in place.
+ * Double quotes keep spaces in one word: cat "my notes.txt" */
 static int parse(char *line, char **argv) {
     int argc = 0;
     while (*line && argc < SHELL_MAX_ARGS) {
         while (*line == ' ') *line++ = '\0';           /* skip spaces */
         if (!*line) break;
+        if (*line == '"') {                            /* a quoted word */
+            argv[argc++] = ++line;
+            while (*line && *line != '"') line++;
+            if (*line) *line++ = '\0';
+            continue;
+        }
         argv[argc++] = line;
         while (*line && *line != ' ') line++;          /* skip the word */
     }

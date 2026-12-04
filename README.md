@@ -6,7 +6,7 @@ It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
 reach the kernel only through system calls. There is a shell with file commands and a Snake game. It has no
-libc and no outside code: about 4,500 lines in total.
+libc and no outside code: about 5,900 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -31,7 +31,7 @@ libc and no outside code: about 4,500 lines in total.
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, stack overflow detection, and mutexes and semaphores (the screen and the disk are protected by locks).
 - **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls (`exit`, `write`, `sleep`, `getpid`, `uptime`). The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running.
 - **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
-- **FAT16 filesystem**: reads and writes files in the root directory of the disk (`ls`, `cat`, `write`, `cp`, `rm`, `df`), and `run` loads programs from it. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
+- **FAT16 filesystem** with subdirectories and long file names (VFAT): `ls`, `cd`, `mkdir`, `cat`, `write`, `cp`, `rm`, `df`, and `run` loads programs from `/bin`. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
@@ -46,9 +46,9 @@ libc and no outside code: about 4,500 lines in total.
 |---|---|
 | ![Snake](docs/screenshots/phase7.png) | ![Game over](docs/screenshots/snake-gameover.png) |
 
-| Files on the FAT16 disk | Process isolation |
+| Directories and long names | Process isolation |
 |---|---|
-| ![Filesystem](docs/screenshots/phase13.png) | ![secret](docs/screenshots/phase12.png) |
+| ![Filesystem](docs/screenshots/phase15.png) | ![secret](docs/screenshots/phase12.png) |
 
 | User mode (`run hello`, `run evil`) | |
 |---|---|
@@ -75,11 +75,13 @@ libc and no outside code: about 4,500 lines in total.
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |
 | `snake` | play Snake |
-| `ls` / `df` | list the files on the disk / disk and filesystem usage |
-| `cat <file>` | show a file |
+| `ls [dir]` / `df` | list a directory / disk and filesystem usage |
+| `cd [dir]` / `pwd` / `mkdir <dir>` | change, show, make directories (the prompt shows where you are) |
+| `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
 | `write <file> <text>` | create or replace a file with the text |
-| `cp <from> <to>` / `rm <file>` | copy / delete a file |
-| `run <program> [&]` | load `<program>.elf` from the disk and run it in ring 3. `&` runs it in the background, and Esc stops a foreground program. Programs: `hello`, `count`, `busy`, `secret`, `evil`, `hack` |
+| `cp <from> <to>` / `rm <path>` | copy a file (into a directory too) / delete a file or an empty directory |
+| `run <program> [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Esc stops a foreground program. Programs: `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
+| `help [command]` | all commands, or how to use one |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
 | `synctest` | a race condition without a lock, the same with a mutex, and a producer/consumer with semaphores |
@@ -135,14 +137,15 @@ jahidos/
 ├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c
 │                    tss.c, gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
 ├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
-│                    syscall.c (int 0x80), process.c (processes), elf.c (ELF loader), modules.c
+│                    sync.c (mutex, semaphore), syscall.c (int 0x80), process.c (processes),
+│                    file.c (open files), elf.c (ELF loader), modules.c
 ├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk)
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
-├── fs/              fat.c (FAT16)
+├── fs/              fat.c (FAT16: directories, long names), path.c (clean absolute paths)
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table), fs_commands.c
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
-│                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c
+│                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
 ├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
 ├── tools/           qemu_test.py (headless test driver)
@@ -157,8 +160,8 @@ jahidos/
 4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` identity-maps the first 1 GB (virtual address = physical address) for the kernel and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
 5. **Tasks.** Every task has its own stack. `switch_context` (a few lines of assembly) saves the registers of the old task on its stack, switches the stack pointer, and pops the new task's registers. The timer calls the scheduler every tick. After 2 ticks it switches to the next ready task in the list (round robin). Tasks that sleep or wait for a key are skipped until they are woken. When nobody can run, the idle task halts the CPU.
 6. **Processes.** A process gets its own page directory. The kernel half (0–1 GB) points to the same shared kernel page tables, and the user half (1–3 GB) is private. The scheduler loads the process's directory into CR3 when it switches to it. As a result, `secret` can run three times at once with the same variable address, and each copy still keeps its own value.
-7. **Programs.** `run hello` reads `hello.elf` from the FAT16 disk (`ata.c` reads sectors, and `fat.c` follows the file's cluster chain). It then hands the file to `elf.c`, which maps and fills the program's segments. Without a disk, the same ELF files come from GRUB, which loads them as Multiboot modules. `usermode.asm` builds the stack frame `iret` expects and "returns" into ring 3 at the ELF entry point.
-8. **System calls.** A program reaches the kernel only through `int 0x80`. The kernel checks every pointer it receives against the process's page tables before using it. An interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process.
+7. **Programs.** `run hello` reads `/bin/hello.elf` from the FAT16 disk (`ata.c` reads sectors; `fat.c` walks the path directory by directory and follows the file's cluster chain). It then hands the file to `elf.c`, which maps and fills the program's segments. Without a disk, the same ELF files come from GRUB, which loads them as Multiboot modules. `usermode.asm` builds the stack frame `iret` expects and "returns" into ring 3 at the ELF entry point.
+8. **System calls.** A program reaches the kernel only through `int 0x80`. The kernel checks every pointer it receives against the process's page tables before using it. An interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process. Programs use files through `open`/`read`/`write`/`close`: `open` loads the whole file into a kernel buffer, and `close` (or `exit`) writes it back.
 9. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table. To add a user program, drop `user/<name>.c` with a `main()` into the folder: the Makefile builds it and copies it onto the disk.
 
 ## Roadmap
@@ -177,7 +180,7 @@ jahidos/
 - [x] Phase 12: ELF loader, so user programs are separate executables
 - [x] Phase 13: ATA disk driver and a FAT16 filesystem, with programs loaded from the disk
 - [x] Phase 14: mutexes and semaphores; the screen and the filesystem are task-safe
-- [ ] Subdirectories and long file names; file system calls (`open`/`read`/`write`) for user programs
+- [x] Phase 15: subdirectories, long file names, and file system calls for user programs
 - [ ] Keyboard input for user programs, and a user-space shell
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
 - [ ] VESA framebuffer graphics

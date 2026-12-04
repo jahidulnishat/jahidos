@@ -8,8 +8,13 @@
  * Another process uses the same virtual addresses but gets different
  * physical frames: processes cannot see each other's memory.
  *
- * Programs are ELF files: first we look for <name>.elf on the FAT16 disk,
- * then among the files GRUB loaded as modules (see modules.c).
+ * Programs are ELF files: "hello" is looked for as /bin/hello.elf on the
+ * FAT16 disk, then among the files GRUB loaded as modules (see modules.c).
+ * "./prog" or "/dir/prog.elf" runs a file from anywhere.
+ *
+ * Every process also has a current directory and a table of open files
+ * (kernel/file.c). exit() saves and closes them; a killed or crashed
+ * process loses its unsaved changes.
  */
 #include "kernel/process.h"
 #include "kernel/task.h"
@@ -21,6 +26,9 @@
 #include "kernel/modules.h"
 #include "kernel/elf.h"
 #include "fs/fat.h"
+#include "fs/path.h"
+#include "kernel/file.h"
+#include "kernel/syscall.h"
 #include "mm/heap.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -37,12 +45,16 @@ struct process {
     int exit_code;
     uint32_t *dir;                               /* the process's page directory */
     uint32_t entry;                              /* from the ELF header */
+    char cwd[FAT_PATH_MAX];                      /* current directory */
+    struct file *files[MAX_FILES];               /* fd 3.. = files[0..] */
 };
 static struct process procs[MAX_PROCESSES];
 
 /* Free a finished process. Only called once its task is DEAD and has been
  * switched away from, so its address space is not in use any more. */
 static void reclaim(struct process *p) {
+    for (int i = 0; i < MAX_FILES; i++)          /* still open: killed or crashed */
+        if (p->files[i]) { file_discard(p->files[i]); p->files[i] = 0; }
     paging_destroy_directory(p->dir);
     p->used = 0;
 }
@@ -67,36 +79,49 @@ static void process_start(void *arg) {
 static const char *last_error = "";
 const char *process_last_error(void) { return last_error; }
 
-/* Find the program: "hello" -> hello.elf on the disk, else the module "hello".
- * Returns a buffer with the file (kmalloc'ed if *must_free) or NULL. */
-static const uint8_t *find_program(const char *name, uint32_t *size, int *must_free) {
-    char file[16];
-    int has_dot = 0;
-    for (const char *c = name; *c; c++) if (*c == '.') has_dot = 1;
-    ksnprintf(file, sizeof file, has_dot ? "%s" : "%s.elf", name);
-
+/* Read a whole file from the disk into a new buffer. 0 if it is not there. */
+static uint8_t *load_file(const char *path, uint32_t *size) {
     struct fat_file info;
-    if (fat_stat(file, &info) == FS_OK && !info.is_dir) {
-        if (info.size > MAX_PROGRAM_SIZE) { last_error = "program too big"; return 0; }
-        uint8_t *buf = kmalloc(info.size ? info.size : 1);
-        if (!buf) { last_error = "out of memory"; return 0; }
-        int n = fat_read(file, buf, info.size);
-        if (n < 0) { kfree(buf); last_error = fat_strerror(n); return 0; }
-        *size = (uint32_t)n;
-        *must_free = 1;
-        return buf;
+    if (fat_stat(path, &info) != FS_OK || info.is_dir) return 0;
+    if (info.size > MAX_PROGRAM_SIZE) { last_error = "program too big"; return 0; }
+    uint8_t *buf = kmalloc(info.size ? info.size : 1);
+    if (!buf) { last_error = "out of memory"; return 0; }
+    int n = fat_read(path, buf, info.size);
+    if (n < 0) { kfree(buf); last_error = fat_strerror(n); return 0; }
+    *size = (uint32_t)n;
+    return buf;
+}
+
+/* Find the program, like a Unix shell with PATH=/bin: "hello" ->
+ * /bin/hello.elf, else the GRUB module "hello". A name with a '/'
+ * ("./hello", "/notes/x.elf") is a path, from the current directory.
+ * Returns a buffer with the file (kmalloc'ed if *must_free) or NULL. */
+static const uint8_t *find_program(const char *name, const char *cwd, uint32_t *size, int *must_free) {
+    char file[FAT_NAME_MAX + 4], path[FAT_PATH_MAX];
+    int has_dot = 0, has_slash = 0;
+    for (const char *c = path_basename(name); *c; c++) if (*c == '.') has_dot = 1;
+    for (const char *c = name; *c; c++) if (*c == '/') has_slash = 1;
+    ksnprintf(file, sizeof file, has_dot ? "%s" : "%s.elf", name);
+    last_error = "no such program";
+    *must_free = 1;
+
+    if (fat_mounted()) {
+        uint8_t *buf = 0;
+        if (path_resolve(has_slash ? cwd : "/bin", file, path, sizeof path) == 0)
+            buf = load_file(path, size);
+        if (buf || has_slash) return buf;
     }
     const struct module *m = modules_find(name);
-    if (!m) { last_error = "no such program"; return 0; }
+    if (!m) return 0;
     *size = m->size;
     *must_free = 0;
     return (const uint8_t *)m->start;
 }
 
-int process_spawn(const char *name, int detached) {
+int process_spawn(const char *name, const char *cwd, int detached) {
     uint32_t size;
     int must_free;
-    const uint8_t *image = find_program(name, &size, &must_free);
+    const uint8_t *image = find_program(name, cwd, &size, &must_free);
     if (!image) return -1;
 
     struct process *p = 0;
@@ -118,9 +143,11 @@ int process_spawn(const char *name, int detached) {
     if (must_free) kfree((void *)image);
     if (err != ELF_OK) { last_error = elf_strerror(err); reclaim(p); return -3; }
 
+    memcpy(p->cwd, cwd, strlen(cwd) + 1);       /* the program starts where its parent is */
     char task_name[TASK_NAME_LEN];
+    const char *base = path_basename(name);
     int n = 0;
-    while (name[n] && name[n] != '.' && n < TASK_NAME_LEN - 1) { task_name[n] = name[n]; n++; }
+    while (base[n] && base[n] != '.' && n < TASK_NAME_LEN - 1) { task_name[n] = base[n]; n++; }
     task_name[n] = '\0';
     p->detached = detached;
     p->task_id = task_create(task_name, process_start, p, on_exit);
@@ -156,18 +183,18 @@ static void list_elf(const struct fat_file *f, void *ctx) {
     (void)ctx;
     int len = (int)strlen(f->name);
     if (len < 5 || strcmp(f->name + len - 4, ".elf") != 0) return;
-    char name[13];
+    char name[FAT_NAME_MAX];
     memcpy(name, f->name, len - 4);
     name[len - 4] = '\0';
     vga_set_fg(YELLOW);
     kprintf("  %-8s", name);
     vga_set_fg(LIGHT_GREY);
-    kprintf("%6u bytes  (%s on the disk)\n", f->size, f->name);
+    kprintf("%6u bytes  (/bin/%s)\n", f->size, f->name);
 }
 
 void process_list(void) {
     kprintf("User programs (add & to run in the background):\n");
-    if (fat_mounted()) { fat_list(list_elf, 0); return; }
+    if (fat_mounted() && fat_list("/bin", list_elf, 0) == FS_OK) return;
     kprintf("No disk - built-in programs loaded by GRUB:\n");
     for (int i = 0; i < modules_count(); i++) {
         const struct module *m = modules_get(i);
@@ -180,6 +207,8 @@ void process_list(void) {
 
 void process_exit(int code) {
     struct process *p = task_current()->arg;
+    for (int i = 0; i < MAX_FILES; i++)          /* exit saves every open file */
+        if (p->files[i]) { file_close(p->files[i]); p->files[i] = 0; }
     p->exit_code = code;
     task_exit();                                 /* calls on_exit() */
 }
@@ -200,4 +229,13 @@ void process_crash(struct registers *r, const char *why) {
     klog("process %d crashed: %s eip=0x%08X\n", task_current()->id, why, r->eip);
     p->exit_code = EXIT_CRASHED;
     task_exit();
+}
+
+/* For the system calls: the running process's open files and directory */
+struct file **process_files(void) {
+    return ((struct process *)task_current()->arg)->files;
+}
+
+char *process_cwd(void) {
+    return ((struct process *)task_current()->arg)->cwd;
 }

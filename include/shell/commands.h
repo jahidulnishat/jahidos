@@ -11,5 +11,6 @@ struct command {
 
 const struct command *command_find(const char *name);   /* NULL if unknown */
 void commands_print_help(void);
+void commands_print_usage(const char *name);   /* "help ls" */
 
 #endif

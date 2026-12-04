@@ -30,5 +30,6 @@ uint32_t  paging_virt_to_phys(uint32_t *dir, uint32_t virt);   /* 0 if not mappe
 
 /* 1 if ring 3 (in the CURRENT address space) may access [addr, addr+size) */
 int       paging_user_can_access(uint32_t addr, uint32_t size);
+int       paging_user_can_write(uint32_t addr, uint32_t size);    /* ... and the program may write it */
 
 #endif

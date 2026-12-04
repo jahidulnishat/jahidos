@@ -51,7 +51,7 @@ KEYMAP = {' ': 'spc', '-': 'minus', '.': 'dot', '/': 'slash', ',': 'comma', '=':
           '\n': 'ret', '_': 'shift-minus', '!': 'shift-1', '?': 'shift-slash',
           '&': 'shift-7', '>': 'shift-dot', '<': 'shift-comma', ':': 'shift-semicolon',
           ';': 'semicolon', '*': 'shift-8', '"': 'shift-apostrophe', "'": 'apostrophe',
-          '(': 'shift-9', ')': 'shift-0', '+': 'shift-equal', '#': 'shift-3'}
+          '(': 'shift-9', ')': 'shift-0', '+': 'shift-equal', '#': 'shift-3', '~': 'shift-grave_accent'}
 def typ(text):
     for ch in text:
         if ch in KEYMAP: k = KEYMAP[ch]

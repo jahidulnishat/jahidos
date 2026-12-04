@@ -8,7 +8,7 @@ int main(void) {
     print("Evil program: I will steal kernel memory!\n");
 
     print("  1) Asking the kernel to print kernel memory for me... ");
-    int32_t r = sys_write((const char *)KERNEL_ADDRESS, 16);
+    int32_t r = sys_write(STDOUT, (const char *)KERNEL_ADDRESS, 16);
     print(r < 0 ? "REFUSED (bad pointer)\n" : "it worked?!\n");
 
     print("  2) Reading kernel memory directly...\n");

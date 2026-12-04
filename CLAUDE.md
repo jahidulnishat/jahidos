@@ -30,14 +30,15 @@ Headless test example:
 boot/          boot.asm (Multiboot entry, stack), linker.ld
 arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c tss.c switch.asm usermode.asm
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler), sync.c (mutex, semaphore),
-               syscall.c (int 0x80), process.c (user programs), elf.c (ELF loader),
+               syscall.c (int 0x80), process.c (user programs), file.c (open files), elf.c (ELF loader),
                modules.c (GRUB modules)
 drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO)
-fs/            fat.c (FAT16, root directory only)
+fs/            fat.c (FAT16: subdirectories, VFAT long names) path.c (path_resolve, path_basename)
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
-shell/         shell.c (line editing, history, parser) commands.c (command table) fs_commands.c (ls cat write cp rm df)
-user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + hello.c count.c busy.c
+shell/         shell.c (line editing, history, "quoted" args, parser) commands.c (command table, 2-column help)
+               fs_commands.c (cwd + ls cd pwd mkdir cat write cp rm df)
+user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + hello.c count.c busy.c files.c fstest.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`), synctest.c
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
@@ -82,20 +83,28 @@ docs/screenshots/  PNGs for the README
 - Shared data (heap, PMM, task table) is protected with `irq_save()`/`irq_restore()` (uniprocessor: cli is a lock).
 - `kbd_getchar()` blocks the task; the keyboard IRQ unblocks it. Waiting loops use `task_yield()`, not `hlt`.
 - Demo tasks draw only with `vga_put_at` into status bar slots; kprintf from background tasks is safe since Phase 14 (console lock)
-  (cursor/row state is not task-safe).
+  (a demo that kprintfs would scroll the shell's screen).
 - User programs (Phase 12): every `user/<name>.c` (except ulib.c) becomes `build/programs/<name>.elf`
   (linked with ulib.c and user/user.ld at 0x40000000, `int main(void)`; `_start` in ulib calls exit(main())).
   The Makefile puts them in the ISO and writes a `module` line per program into the generated grub.cfg.
   To add a program: just create `user/<name>.c` with `main` - nothing else to register.
   User code may ONLY use ulib (check: `nm -u build/programs/*.elf` prints nothing).
 - Disk (Phase 13): `disk.img` = 16 MB FAT16 made with mtools (`mformat`, `mcopy`); kept between builds,
-  programs re-copied as `NAME.ELF`. `fat.c` keeps the whole FAT + root dir in RAM, writes back dirty FAT
-  sectors to both copies. 8.3 names only, no subdirectories. Times come from the RTC (UTC). The FS and ATA
-  driver are guarded by one FS mutex (Phase 14) inside fat.c's public functions. `run x` tries `x.elf` on disk, then module `x`.
+  programs re-copied as `/BIN/NAME.ELF` (older disks may still have stale root copies: harmless).
+  `fat.c` keeps the whole FAT + root dir in RAM, writes back dirty FAT sectors to both copies.
+  Phase 15: subdirectories (cluster chains with . and ..; loaded into RAM while walking a path, grown a
+  cluster at a time) and VFAT long names (read + write, checksum checked; short names NAME~1..~4 then
+  hash `XX1A2B~1`). FS API takes clean absolute paths: resolve user input with `path_resolve(cwd, ...)`. Times come from the RTC (UTC). The FS and ATA
+  driver are guarded by one FS mutex (Phase 14) inside fat.c's public functions. `run x` = `/bin/x.elf`, then module `x`; a name with '/' is a path from cwd.
 - Sync (Phase 14, `kernel/sync.c`): `struct mutex` (MUTEX_INIT) and `struct semaphore` (SEMAPHORE_INIT)
   built on wait channels: `task_wait_on(chan)` blocks, `task_wake_all(chan)` wakes. Mutexes are robust
   (owner dead -> next locker takes it) and panic on recursive locking. Never lock in an IRQ handler.
   `kprintf` and SYS_WRITE hold the console lock (`console_lock()`); `panic` calls `console_panic()` to bypass it.
+- File syscalls (Phase 15, `kernel/file.c`): open reads the whole file (max 1 MB) into a kernel buffer,
+  close/exit writes it back if dirty; kill/crash discards. Per-process fd table (fd 3..10) + cwd in
+  struct process. fd 1/2 = console. E* codes in `include/kernel/syscall.h` (shared with ulib).
+  `syscall_handler` does `sti` first (int 0x80 is an interrupt gate): syscalls are preemptible.
+  Kernel writes INTO user memory only after `paging_user_can_write()` (CR0.WP is off!).
 - Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
   `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes.
 - `kernel/modules.c` saves GRUB's modules and `pmm_reserve`s them; must run right after `pmm_init`.
@@ -132,5 +141,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 12 — ELF loader: programs are separate ELF files, loaded by GRUB as modules (v0.12)
 - [x] Phase 13 — ATA PIO disk driver, FAT16 read/write, ls/cat/write/cp/rm/df, `run` loads from disk (v0.13)
 - [x] Phase 14 — mutex + semaphore (wait channels), console lock, FS lock, `synctest` (v0.14)
+- [x] Phase 15 — FAT subdirectories + long names, cd/pwd/mkdir, file syscalls (open/read/write/close...), `files` `fstest` (v0.15)
 
-Current version: **v0.14**
+Current version: **v0.15**

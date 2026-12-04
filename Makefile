@@ -82,7 +82,8 @@ $(DISK): $(ELFS)
 	   printf 'Welcome to JahidOS!\nThis file lives on a FAT16 hard disk.\nTry: ls, cat, write, rm, df, run hello\n' > build/readme.txt; \
 	   mcopy -i $@ build/readme.txt ::README.TXT; \
 	 fi
-	@for p in $(PROGRAMS); do mcopy -o -i $@ build/programs/$$p.elf ::$$(echo $$p | tr a-z A-Z).ELF; done
+	@mmd -i $@ ::BIN 2>/dev/null || true
+	@for p in $(PROGRAMS); do mcopy -o -i $@ build/programs/$$p.elf ::BIN/$$(echo $$p | tr a-z A-Z).ELF; done
 	@touch $@
 	@echo "  DISK  $@: programs copied ($(PROGRAMS))"
 

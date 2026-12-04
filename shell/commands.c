@@ -23,8 +23,8 @@
 /* ---------------- the commands ---------------- */
 
 static void cmd_help(int argc, char **argv) {
-    (void)argc; (void)argv;
-    commands_print_help();
+    if (argc > 1) commands_print_usage(argv[1]);
+    else commands_print_help();
 }
 
 static void cmd_clear(int argc, char **argv) {
@@ -233,7 +233,7 @@ static void cmd_kill(int argc, char **argv) {
 static void cmd_run(int argc, char **argv) {
     int background = argc == 3 && strcmp(argv[2], "&") == 0;
     if (argc != 2 && !background) { kprintf("Usage: run <program> [&]\n"); process_list(); return; }
-    int id = process_spawn(argv[1], background);
+    int id = process_spawn(argv[1], fs_cwd(), background);
     if (id == -1) { kprintf("Cannot run '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id == -3) { kprintf("Cannot load '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
@@ -260,29 +260,32 @@ static void cmd_reboot(int argc, char **argv) {
 /* ---------------- the table ---------------- */
 
 static const struct command commands[] = {
-    { "help",   "",          "show this list",                       cmd_help   },
-    { "clear",  "",          "clear the screen",                     cmd_clear  },
-    { "echo",   "<text>",    "print the text back",                  cmd_echo   },
-    { "uptime", "",          "time since boot",                      cmd_uptime },
-    { "color",  "<fg> <bg>", "change text colors (no args: list)",   cmd_color  },
-    { "mem",    "[map]",     "memory: total / used / free",          cmd_mem    },
-    { "memtest","",          "test the page allocator and kmalloc",  cmd_memtest},
-    { "about",  "",          "about JahidOS",                        cmd_about  },
-    { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
-    { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
-    { "ls",     "",          "list files on the disk",               cmd_ls     },
-    { "cat",    "<file>",    "show a file",                          cmd_cat    },
-    { "write",  "<f> <text>","write text into a file",               cmd_write  },
-    { "cp",     "<from> <to>","copy a file",                         cmd_cp     },
-    { "rm",     "<file>",    "delete a file",                        cmd_rm     },
-    { "df",     "",          "disk and filesystem usage",            cmd_df     },
-    { "run",    "<prog> [&]","run a user program in ring 3 (no args: list)", cmd_run },
-    { "ps",     "",          "list running tasks",                   cmd_ps     },
-    { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
-    { "kill",   "<id>",      "stop a task",                          cmd_kill   },
-    { "synctest","",         "race condition vs mutex + semaphores", cmd_synctest },
-    { "panic",  "[ud2|pf]",    "crash on purpose (test the panic screen)", cmd_panic },
-    { "reboot", "",          "restart the computer",                 cmd_reboot },
+    { "help",    "[command]",     "this list, or help on one", cmd_help    },
+    { "clear",   "",              "clear the screen",                     cmd_clear   },
+    { "echo",    "<text>",        "print the text back",                  cmd_echo    },
+    { "uptime",  "",              "time since boot",                      cmd_uptime  },
+    { "time",    "",              "date and time (CMOS clock)",    cmd_time    },
+    { "color",   "<fg> <bg>",     "text colors (no args: list)",   cmd_color   },
+    { "about",   "",              "about JahidOS",                        cmd_about   },
+    { "mem",     "[map]",         "memory: total / used / free",          cmd_mem     },
+    { "memtest", "",              "test page frames and kmalloc",  cmd_memtest },
+    { "ls",      "[dir]",         "list a directory",                     cmd_ls      },
+    { "cd",      "[dir]",         "change directory (no arg: /)",        cmd_cd      },
+    { "pwd",     "",              "show the current directory",           cmd_pwd     },
+    { "mkdir",   "<dir>",         "make a directory",                     cmd_mkdir   },
+    { "cat",     "<file>",        "show a file",                          cmd_cat     },
+    { "write",   "<file> <text>", "write text into a file", cmd_write },
+    { "cp",      "<from> <to>",   "copy a file (into a dir too)", cmd_cp     },
+    { "rm",      "<path>",        "delete a file or empty dir",  cmd_rm      },
+    { "df",      "",              "disk and filesystem usage",            cmd_df      },
+    { "run",     "<prog> [&]",    "run a ring-3 program (&: bg)", cmd_run },
+    { "ps",      "",              "list running tasks",                   cmd_ps      },
+    { "spawn",   "<demo>",        "start a status bar demo", cmd_spawn },
+    { "kill",    "<id>",          "stop a task",                          cmd_kill    },
+    { "synctest","",              "mutex and semaphore demo", cmd_synctest },
+    { "snake",   "",              "play Snake (arrows/WASD)",  cmd_snake   },
+    { "panic",   "[ud2|pf]",      "crash on purpose (panic)", cmd_panic },
+    { "reboot",  "",              "restart the computer",                 cmd_reboot  },
 };
 #define COMMAND_COUNT (int)(sizeof commands / sizeof commands[0])
 
@@ -292,13 +295,28 @@ const struct command *command_find(const char *name) {
     return 0;
 }
 
-void commands_print_help(void) {          /* no header line: all commands fit on one screen */
+/* All commands in two columns (name + what it does, shortened to fit) */
+void commands_print_help(void) {
     for (int i = 0; i < COMMAND_COUNT; i++) {
         vga_set_fg(YELLOW);
-        kprintf("  %-8s", commands[i].name);
-        vga_set_fg(DARK_GREY);
-        kprintf("%-11s", commands[i].args);
+        kprintf("  %-9s", commands[i].name);
         vga_set_color_raw(shell_text_color());
-        kprintf("%s\n", commands[i].help);
+        char text[29];
+        int n = 0;
+        while (commands[i].help[n] && n < 28) { text[n] = commands[i].help[n]; n++; }
+        if (commands[i].help[n]) text[n - 1] = '~';      /* cut: show that something is missing */
+        text[n] = '\0';
+        kprintf(i % 2 == 0 ? "%-29s" : "%s\n", text);
     }
+    if (COMMAND_COUNT % 2) kprintf("\n");
+    kprintf("'help <command>' shows how to use one.\n");
+}
+
+void commands_print_usage(const char *name) {
+    const struct command *c = command_find(name);
+    if (!c) { kprintf("No command '%s'.\n", name); return; }
+    vga_set_fg(YELLOW);
+    kprintf("%s %s\n", c->name, c->args);
+    vga_set_color_raw(shell_text_color());
+    kprintf("  %s\n", c->help);
 }
