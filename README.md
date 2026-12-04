@@ -3,8 +3,9 @@
 A small hobby operating system for 32-bit x86 PCs, written from scratch in C, with a little NASM assembly.
 
 It boots with GRUB, drives the screen, keyboard, timer and clock directly, manages its own memory with
-paging switched on, and gives you a shell with a handful of commands and a Snake game. It has no libc and
-no outside code: about 2,300 lines in total.
+paging switched on, runs several kernel threads at once with a preemptive scheduler, and gives you a shell
+with a handful of commands and a Snake game. It has no libc and
+no outside code: about 2,800 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -24,6 +25,7 @@ no outside code: about 2,300 lines in total.
   - bitmap allocator for 4 KB page frames
   - `kmalloc` / `kfree` heap: first fit, merges free neighbours, grows when it runs out
   - paging with an identity map. Page 0 is left unmapped, so a NULL pointer causes a page fault.
+- **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, and stack overflow detection.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
@@ -37,6 +39,10 @@ no outside code: about 2,300 lines in total.
 | Snake | Game over |
 |---|---|
 | ![Snake](docs/screenshots/phase7.png) | ![Game over](docs/screenshots/snake-gameover.png) |
+
+| Multitasking (`spawn`, `ps`) | |
+|---|---|
+| ![Tasks in the status bar](docs/screenshots/phase9.png) | Three tasks run at once: `primes` never gives up the CPU, but the timer still switches away from it, so the shell stays responsive. |
 
 | Keyboard and uptime clock | Kernel panic (NULL pointer) |
 |---|---|
@@ -55,6 +61,9 @@ no outside code: about 2,300 lines in total.
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |
 | `snake` | play Snake |
+| `ps` | list tasks with state and CPU usage |
+| `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
+| `kill <id>` | stop a task |
 | `about` | about JahidOS |
 | `panic [ud2\|pf]` | crash on purpose: divide by zero, invalid opcode, or NULL page fault |
 | `reboot` | restart the machine |
@@ -99,13 +108,13 @@ The Makefile uses the host `gcc -m32`. If an `i686-elf-gcc` cross compiler is on
 jahidos/
 ├── boot/            boot.asm (Multiboot header, stack, entry), linker.ld
 ├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c
-│                    gdt_flush.asm, isr_stubs.asm, irq_stubs.asm
-├── kernel/          kernel.c (kernel_main: start everything in order), panic.c
+│                    gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm
+├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler)
 ├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table)
-├── apps/            snake.c
+├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
 ├── iso/boot/grub/   grub.cfg
 ├── tools/           qemu_test.py (headless test driver)
@@ -118,7 +127,8 @@ jahidos/
 2. **Segments and interrupts.** `gdt.c` installs a flat 4 GB code and data segment. `idt.c` fills the interrupt table. Exceptions 0–31 go to `isr.c`, which shows the panic screen. The PIC is remapped so that hardware IRQs 0–15 arrive as interrupts 32–47, and `irq.c` passes each one to the driver that registered for it, then sends the End Of Interrupt (EOI).
 3. **Timer and keyboard.** The PIT raises IRQ 0 100 times a second. That counter drives uptime, `timer_sleep_ms()` and the speed of Snake. The keyboard raises IRQ 1 for every press and release. The driver turns scancodes into characters and stores them in a ring buffer, which `kbd_getchar()` and `kbd_poll()` read from.
 4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` then identity-maps all RAM (virtual address = physical address) and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
-5. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table.
+5. **Tasks.** Every task has its own stack. `switch_context` (a few lines of assembly) saves the registers of the old task on its stack, switches the stack pointer, and pops the new task's registers. The timer calls the scheduler every tick. After 2 ticks it switches to the next ready task in the list (round robin). Tasks that sleep or wait for a key are skipped until they are woken. When nobody can run, the idle task halts the CPU.
+6. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table.
 
 ## Roadmap
 
@@ -130,8 +140,9 @@ jahidos/
 - [x] Phase 6: memory map, page frame allocator, kernel heap
 - [x] Phase 7: Snake
 - [x] Phase 8: RTC clock, paging
+- [x] Phase 9: preemptive multitasking (kernel threads, round-robin scheduler)
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
-- [ ] Multitasking: kernel threads and a scheduler on the timer
+- [ ] Mutexes / semaphores, and a task-safe screen so background tasks can print
 - [ ] User mode (ring 3) and system calls
 - [ ] A simple filesystem (initrd or FAT12) and an ATA disk driver
 - [ ] VESA framebuffer graphics

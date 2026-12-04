@@ -27,13 +27,13 @@ Headless test example:
 ## Layout
 ```
 boot/          boot.asm (Multiboot entry, stack), linker.ld
-arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c
-kernel/        kernel.c (kernel_main: init in order, then shell), panic.c
+arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stubs.asm reboot.c paging.c switch.asm
+kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler)
 drivers/       vga.c serial.c timer.c keyboard.c rtc.c
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, parser) commands.c (command table)
-apps/          snake.c (Snake game, `snake` command)
+apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
 iso/boot/grub/ grub.cfg
 tools/         qemu_test.py (headless test driver)
@@ -68,6 +68,15 @@ docs/screenshots/  PNGs for the README
 - Paging (`arch/i386/paging.c`): identity map 0 .. end of RAM (rounded to 4 MB), so physical == virtual.
   Page 0 is NOT mapped: NULL dereference -> page fault, panic screen shows CR2. Order in kernel_main:
   pmm_init -> paging_init -> heap_init. Page tables come from the PMM before paging is switched on.
+- Multitasking (`kernel/task.c`, `arch/i386/switch.asm`): up to 16 kernel threads, 8 KB kmalloc'ed stacks
+  with a canary at the bottom (checked on every switch -> panic on overflow). Round robin, time slice 2 ticks,
+  preempted from the timer IRQ via `task_tick()`. Task 0 = shell (boot stack), task 1 = idle (hlt + frees
+  dead stacks). States: ready, running, sleeping (`task_sleep_ms`), blocked (`task_block`/`task_unblock`), dead.
+- `irq_handler()` sends the EOI BEFORE calling the handler, because the timer handler may switch tasks.
+- Shared data (heap, PMM, task table) is protected with `irq_save()`/`irq_restore()` (uniprocessor: cli is a lock).
+- `kbd_getchar()` blocks the task; the keyboard IRQ unblocks it. Waiting loops use `task_yield()`, not `hlt`.
+- Demo tasks draw only with `vga_put_at` into status bar slots; never call kprintf from a background task
+  (cursor/row state is not task-safe).
 - RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
 - Snake draws with `vga_put_at` (CP437 block/box characters), timing from `timer_ticks()`, input from
   `kbd_poll()`. Body buffer comes from `kmalloc` and is freed on exit.
@@ -83,5 +92,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 6 — memory map, bitmap page frame allocator, kmalloc/kfree, `mem`, `memtest` (v0.6)
 - [x] Phase 7 — Snake: arrows/WASD, score + best, speeds up, pause, game over box (v0.7)
 - [x] Phase 8 — CMOS RTC `time`, paging with identity map + NULL guard page, CR2 on panic (v0.8)
+- [x] Phase 9 — preemptive multitasking: kernel threads, round-robin scheduler, sleep/block, `ps` `spawn` `kill` (v0.9)
 
-Current version: **v0.8**
+Current version: **v0.9**

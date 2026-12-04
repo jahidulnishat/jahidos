@@ -14,6 +14,7 @@
 #include "mm/heap.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
+#include "kernel/task.h"
 
 /* Board limits (inside the border) */
 #define LEFT    1
@@ -170,7 +171,7 @@ void snake_run(void) {
         }
         if (quit) break;
         if (paused || (int32_t)(timer_ticks() - next_move) < 0) {
-            __asm__ volatile ("hlt");        /* sleep until the next tick or key */
+            task_yield();                    /* let other tasks run until the next tick */
             if (paused) next_move = timer_ticks() + move_delay(dir);
             continue;
         }

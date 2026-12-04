@@ -11,6 +11,7 @@
 #include "mm/pmm.h"
 #include "lib/string.h"
 #include "lib/kprintf.h"
+#include "arch/irq.h"
 
 #define MAX_FRAMES   (0x100000)              /* 4 GB / 4 KB */
 #define MAX_MAP      32
@@ -69,8 +70,7 @@ void pmm_init(struct multiboot_info *mbi) {
     next_hint = 0x100000 / PAGE_SIZE;
 }
 
-uint32_t pmm_alloc_frames(uint32_t count) {
-    if (count == 0) return 0;
+static uint32_t alloc_unlocked(uint32_t count) {
     uint32_t limit = highest / PAGE_SIZE;
     /* two passes: from the hint to the end, then from the start */
     for (int pass = 0; pass < 2; pass++) {
@@ -89,15 +89,26 @@ uint32_t pmm_alloc_frames(uint32_t count) {
     return 0;                                /* out of memory */
 }
 
+/* Interrupts off while we search and mark: no task switch in the middle */
+uint32_t pmm_alloc_frames(uint32_t count) {
+    if (count == 0) return 0;
+    uint32_t flags = irq_save();
+    uint32_t addr = alloc_unlocked(count);
+    irq_restore(flags);
+    return addr;
+}
+
 uint32_t pmm_alloc_frame(void) { return pmm_alloc_frames(1); }
 
 void pmm_free_frames(uint32_t addr, uint32_t count) {
+    uint32_t flags = irq_save();
     for (uint32_t f = addr / PAGE_SIZE; count--; f++) {
         if (f >= MAX_FRAMES || !test(f)) continue;   /* ignore double frees */
         clear(f);
         used_frames--;
         if (f < next_hint) next_hint = f;
     }
+    irq_restore(flags);
 }
 
 void pmm_free_frame(uint32_t addr) { pmm_free_frames(addr, 1); }

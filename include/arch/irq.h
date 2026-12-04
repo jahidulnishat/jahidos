@@ -16,4 +16,15 @@ void irq_handler(struct registers *r);                /* called from irq_stubs.a
 static inline void interrupts_enable(void)  { __asm__ volatile ("sti"); }
 static inline void interrupts_disable(void) { __asm__ volatile ("cli"); }
 
+/* Turn interrupts off and return the old state, so it can be put back
+ * exactly as it was (works even when nested). */
+static inline uint32_t irq_save(void) {
+    uint32_t flags;
+    __asm__ volatile ("pushf; pop %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+static inline void irq_restore(uint32_t flags) {
+    if (flags & 0x200) __asm__ volatile ("sti" : : : "memory");   /* bit 9 = IF */
+}
+
 #endif

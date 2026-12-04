@@ -17,6 +17,7 @@
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "arch/paging.h"
+#include "kernel/task.h"
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -110,6 +111,8 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ok(msg);
     heap_init();
     ok("Kernel heap (kmalloc / kfree)");
+    task_init();
+    ok("Multitasking: round-robin scheduler (shell + idle task)");
 
     run_crash_test();
 

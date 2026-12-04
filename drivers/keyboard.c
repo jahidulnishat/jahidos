@@ -9,6 +9,7 @@
 #include "drivers/keyboard.h"
 #include "arch/irq.h"
 #include "arch/io.h"
+#include "kernel/task.h"
 
 #define KBD_DATA   0x60
 #define KBD_STATUS 0x64
@@ -41,10 +42,12 @@ static volatile uint8_t buffer[BUF_SIZE];
 static volatile uint32_t head, tail;
 
 static int shift, caps, extended;
+static struct task *waiter;         /* task sleeping in kbd_getchar, if any */
 
 static void push(uint8_t c) {
     uint32_t next = (head + 1) % BUF_SIZE;
     if (next != tail) { buffer[head] = c; head = next; }   /* full: drop key */
+    task_unblock(waiter);                                   /* wake the reader */
 }
 
 static void keyboard_irq(struct registers *r) {
@@ -94,11 +97,23 @@ int kbd_poll(void) {
     return c;
 }
 
+/* Wait for a key. The task is BLOCKED (uses no CPU at all) until the
+ * keyboard interrupt wakes it. Interrupts are off between "buffer is
+ * empty" and "go to sleep", so a key cannot slip in unnoticed. */
 int kbd_getchar(void) {
-    int c;
-    while ((c = kbd_poll()) < 0)
-        __asm__ volatile ("hlt");        /* sleep until the next interrupt */
-    return c;
+    for (;;) {
+        uint32_t flags = irq_save();
+        int c = kbd_poll();
+        if (c >= 0) { irq_restore(flags); return c; }
+        if (task_current()) {
+            waiter = task_current();
+            task_block();
+            waiter = 0;
+        } else {
+            __asm__ volatile ("sti; hlt");   /* no tasks yet: just wait */
+        }
+        irq_restore(flags);
+    }
 }
 
 void kbd_flush(void) { tail = head; }

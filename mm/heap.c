@@ -6,10 +6,14 @@
  * rest. kfree marks the block free and merges it with free neighbours
  * so memory does not get chopped into tiny useless pieces.
  * When nothing fits, the heap grabs more 4 KB frames from the PMM.
+ *
+ * Several tasks may call kmalloc, so every function runs with interrupts
+ * off: no task switch can happen halfway through changing the list.
  */
 #include "mm/heap.h"
 #include "mm/pmm.h"
 #include "kernel/panic.h"
+#include "arch/irq.h"
 
 #define ALIGN        16
 #define MAGIC_USED   0xA110CA7Eu             /* "allocate" */
@@ -58,8 +62,7 @@ void heap_init(void) {
     if (!grow(0)) panic("heap_init: no memory for the kernel heap");
 }
 
-void *kmalloc(size_t size) {
-    if (size == 0) return 0;
+static void *kmalloc_unlocked(size_t size) {
     size = (size + ALIGN - 1) & ~(size_t)(ALIGN - 1);
 
     for (int tries = 0; tries < 2; tries++) {
@@ -82,10 +85,19 @@ void *kmalloc(size_t size) {
     return 0;
 }
 
+void *kmalloc(size_t size) {
+    if (size == 0) return 0;
+    uint32_t flags = irq_save();
+    void *p = kmalloc_unlocked(size);
+    irq_restore(flags);
+    return p;
+}
+
 void kfree(void *ptr) {
     if (!ptr) return;
     struct block *b = (struct block *)((char *)ptr - sizeof(struct block));
     if (b->magic != MAGIC_USED) panic("kfree: bad pointer or double free");
+    uint32_t flags = irq_save();
     b->magic = MAGIC_FREE;
 
     /* merge every run of free neighbours that touch each other */
@@ -97,13 +109,16 @@ void kfree(void *ptr) {
             p = p->next;
         }
     }
+    irq_restore(flags);
 }
 
 void heap_get_stats(struct heap_stats *s) {
+    uint32_t flags = irq_save();
     s->size = heap_size;
     s->used = s->blocks_used = s->blocks_free = 0;
     for (struct block *b = head; b; b = b->next) {
         if (b->magic == MAGIC_USED) { s->used += b->size; s->blocks_used++; }
         else                          s->blocks_free++;
     }
+    irq_restore(flags);
 }

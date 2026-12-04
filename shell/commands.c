@@ -11,6 +11,8 @@
 #include "apps/snake.h"
 #include "drivers/rtc.h"
 #include "arch/paging.h"
+#include "kernel/task.h"
+#include "apps/demos.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -198,6 +200,34 @@ static void cmd_snake(int argc, char **argv) {
     kprintf("Thanks for playing Snake!\n");
 }
 
+static void cmd_ps(int argc, char **argv) {
+    (void)argc; (void)argv;
+    uint32_t total = 0;
+    for (int i = 0; i < MAX_TASKS; i++) total += task_get(i)->cpu_ticks;
+    kprintf("  ID  NAME          STATE      CPU TICKS   CPU%%\n");
+    for (int i = 0; i < MAX_TASKS; i++) {
+        const struct task *t = task_get(i);
+        if (t->state == TASK_UNUSED) continue;
+        kprintf("  %-3d %-13s %-10s %9u   %3u%%\n", t->id, t->name, task_state_name(t->state),
+                t->cpu_ticks, total ? t->cpu_ticks * 100 / total : 0);
+    }
+}
+
+static void cmd_spawn(int argc, char **argv) {
+    if (argc != 2) { kprintf("Usage: spawn <%s>\n", demo_names()); return; }
+    int id = demo_spawn(argv[1]);
+    if (id == -1)      kprintf("No demo called '%s'. Try: %s\n", argv[1], demo_names());
+    else if (id == -2) kprintf("No room: at most 4 demo tasks at once (use 'kill <id>').\n");
+    else               kprintf("Started task %d (%s). Watch the status bar; 'ps' lists tasks.\n", id, argv[1]);
+}
+
+static void cmd_kill(int argc, char **argv) {
+    if (argc != 2 || argv[1][0] < '0' || argv[1][0] > '9') { kprintf("Usage: kill <id>  (see 'ps')\n"); return; }
+    int id = atoi(argv[1]);
+    if (task_kill(id) == 0) kprintf("Task %d killed.\n", id);
+    else kprintf("Cannot kill task %d (no such task, or it is the shell / idle).\n", id);
+}
+
 static void cmd_reboot(int argc, char **argv) {
     (void)argc; (void)argv;
     kprintf("Rebooting...\n");
@@ -218,6 +248,9 @@ static const struct command commands[] = {
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
     { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
+    { "ps",     "",          "list running tasks",                   cmd_ps     },
+    { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
+    { "kill",   "<id>",      "stop a task",                          cmd_kill   },
     { "panic",  "[ud2|pf]",    "crash on purpose (test the panic screen)", cmd_panic },
     { "reboot", "",          "restart the computer",                 cmd_reboot },
 };

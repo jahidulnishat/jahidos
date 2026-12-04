@@ -2,8 +2,12 @@
  *
  * A driver calls irq_install_handler(n, fn). When IRQ n fires, the stub
  * in irq_stubs.asm saves the registers and calls irq_handler(), which
- * calls fn and then tells the PIC "done" (EOI). Without the EOI the PIC
+ * tells the PIC "done" (EOI) and then calls fn. Without the EOI the PIC
  * would never send that IRQ again.
+ *
+ * The EOI goes out BEFORE fn on purpose: the timer handler may switch to
+ * another task and only come back much later. Interrupts stay off until
+ * the `iret` anyway, so the handler cannot be interrupted by itself.
  */
 #include "arch/irq.h"
 #include "arch/pic.h"
@@ -32,6 +36,6 @@ void irq_handler(struct registers *r) {
         return;
     }
 
-    if (handlers[irq]) handlers[irq](r);
     pic_send_eoi(irq);
+    if (handlers[irq]) handlers[irq](r);
 }

@@ -10,6 +10,7 @@
 #include "arch/irq.h"
 #include "arch/io.h"
 #include "lib/kprintf.h"
+#include "kernel/task.h"
 
 #define PIT_FREQ     1193182
 #define PIT_CHANNEL0 0x40
@@ -29,6 +30,7 @@ static void timer_irq(struct registers *r) {
     (void)r;
     ticks++;
     if (ticks % TIMER_HZ == 0) draw_clock();
+    task_tick();                            /* maybe switch to another task */
 }
 
 void timer_init(void) {
@@ -46,5 +48,5 @@ uint32_t timer_uptime_seconds(void) { return ticks / TIMER_HZ; }
 void timer_sleep_ms(uint32_t ms) {
     uint32_t end = ticks + (ms * TIMER_HZ + 999) / 1000;
     while ((int32_t)(end - ticks) > 0)
-        __asm__ volatile ("hlt");           /* sleep until the next interrupt */
+        task_yield();                       /* let other tasks run meanwhile */
 }
