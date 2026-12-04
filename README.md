@@ -6,7 +6,7 @@ It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
 reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode with a mouse and a small window system (`run desktop`), a network stack with TCP that can download web pages (`wget`), and a Snake game. It has no
-libc and no outside code: about 9,400 lines in total.
+libc and no outside code: about 10,000 lines in total. It starts every CPU of the machine and can spread work over them.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -33,6 +33,7 @@ libc and no outside code: about 9,400 lines in total.
   - a **higher-half kernel**: it runs at `0xC0000000`, where it also sees all of RAM, and that part is shared by every address space. The first 4 MB are never mapped, so a NULL pointer causes a page fault
   - **a separate address space for each process** (4 MB – 3 GB is private), so processes cannot see each other's memory
   - **demand paging**: `malloc` (on top of `sbrk`) and the stack get real memory only when a page is first touched; the stack grows by itself up to 1 MB
+- **Multiple CPUs (SMP)**: finds the processors in the ACPI MADT, switches on their local APICs and starts them with INIT and STARTUP IPIs through a real-mode trampoline. The extra CPUs sleep in `hlt` until an IPI hands them a job. `smp` counts primes on one CPU and then on all four, about 2.6 times faster. The scheduler and the devices stay on CPU 0.
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, stack overflow detection, and mutexes and semaphores (the screen and the disk are protected by locks).
 - **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls: files (`open`, `read`, `write`, `close`, `readdir`, `mkdir`, `unlink`, `chdir` ...), the keyboard (`read` from fd 0), and processes (`spawn`, `wait`, `exit`). Programs get `argc`/`argv`. The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running. Ctrl+C stops the foreground program; a killed process dies only when it returns to ring 3, so it never leaves a lock or a half-written file behind.
 - **User-space shell**: `run sh` starts a shell that is itself a ring-3 program. It reads the keyboard through system calls and starts `/bin` programs (`ls`, `cat`, `echo` (with `> file`), `mkdir`, `rm`, `guess`, ...) with `spawn` + `wait`.
@@ -47,9 +48,9 @@ libc and no outside code: about 9,400 lines in total.
 
 ## Screenshots
 
-| Desktop with windows and a mouse (`run desktop`) | |
+| Desktop with windows and a mouse (`run desktop`) | Four CPUs at work (`smp`) |
 |---|---|
-| ![desktop](docs/screenshots/phase21.png) | A ring-3 program that owns the screen: the kernel mapped the framebuffer into it and passes on the mouse (PS/2, IRQ 12) and the keyboard. |
+| ![desktop](docs/screenshots/phase21.png) | ![smp](docs/screenshots/phase22.png) |
 
 | HTTP over TCP (`run wget`) | Network (`ifconfig`, `ping`, `host`) |
 |---|---|
@@ -102,6 +103,7 @@ libc and no outside code: about 9,400 lines in total.
 | `snake` | play Snake |
 | `gfx` | switch to 800x600 graphics and draw a demo; any key goes back |
 | `lspci` | list the devices on the PCI bus |
+| `smp [limit]` | list the CPUs, then count primes on one CPU and on all of them |
 | `ifconfig [ip mask gw]` / `dhcp` | show or set the network settings / ask DHCP again |
 | `ping <host> [count]` | ping an address or a name (`ping example.com`) |
 | `host <name>` / `arp` | DNS lookup / the ARP cache |
@@ -135,7 +137,7 @@ Build and run:
 git clone https://github.com/jahidulnishat/jahidos.git
 cd jahidos
 make            # builds the kernel, the user programs (ELF), jahidos.iso and disk.img
-make run        # boots it in QEMU with the hard disk and a network card; the serial log appears in your terminal
+make run        # boots it in QEMU with 4 CPUs, the hard disk and a network card; the serial log appears in your terminal
 ```
 
 Other targets:
@@ -164,8 +166,8 @@ The Makefile uses the host `gcc -m32`. If an `i686-elf-gcc` cross compiler is on
 ```
 jahidos/
 ├── boot/            boot.asm (Multiboot header, stack, entry), linker.ld
-├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c
-│                    tss.c, gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
+├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c, acpi.c, lapic.c, smp.c
+│                    tss.c, ap_boot.asm (CPU start-up), gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
 ├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
 │                    sync.c (mutex, semaphore), syscall.c (int 0x80), process.c (processes),
 │                    file.c (open files), elf.c (ELF loader), modules.c, ugfx.c (screen for programs)
@@ -179,7 +181,7 @@ jahidos/
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
 │                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c, wget.c, desktop.c, vmtest.c,
 │                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
-├── apps/            snake.c, demos.c (demo tasks), synctest.c, gfxdemo.c
+├── apps/            snake.c, demos.c (demo tasks), synctest.c, gfxdemo.c, smpdemo.c
 ├── include/         one header per module, same folders as the sources
 ├── tools/           qemu_test.py (headless test driver)
 └── docs/screenshots/
@@ -220,7 +222,7 @@ jahidos/
 - [x] Phase 19: network stack: e1000 driver, ARP, IPv4, ICMP (`ping`), UDP, DHCP, DNS
 - [x] Phase 20: TCP, socket system calls, and `wget` (an HTTP client)
 - [x] Phase 21: graphics for user programs, a PS/2 mouse driver, and a desktop with windows
-- [ ] Multiple CPUs (SMP)
+- [x] Phase 22: multiple CPUs: ACPI, local APIC, AP start-up, parallel jobs (`smp`)
 
 ## Author
 

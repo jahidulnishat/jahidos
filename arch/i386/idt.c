@@ -50,3 +50,5 @@ void idt_init(void) {
 
     __asm__ volatile ("lidt %0" : : "m"(ip));
 }
+
+void idt_load(void) { __asm__ volatile ("lidt %0" : : "m"(ip)); }   /* another CPU */

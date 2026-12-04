@@ -24,7 +24,7 @@ if os.environ.get("DISK"):
     disk = ["-drive", "file=%s,format=raw,if=ide,index=0" % os.path.abspath(os.environ["DISK"]), "-boot", "d"]
 elif os.path.exists("disk.img"):
     disk = ["-drive", "file=%s,format=raw,if=ide,index=0,snapshot=on" % os.path.abspath("disk.img"), "-boot", "d"]
-q = subprocess.Popen(["qemu-system-i386", "-cdrom", iso, "-display", "none"] + disk + [
+q = subprocess.Popen(["qemu-system-i386", "-smp", os.environ.get("SMP", "4"), "-cdrom", iso, "-display", "none"] + disk + [
                       "-serial", "file:" + serial, "-no-reboot", "-m", "128",
                       # network: QEMU's "user" NAT (gateway 10.0.2.2, DNS 10.0.2.3) on an e1000 card;
                       # NETDUMP=file.pcap records every packet for Wireshark/tcpdump

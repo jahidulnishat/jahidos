@@ -17,6 +17,7 @@
 #include "shell/fs_commands.h"
 #include "apps/synctest.h"
 #include "apps/gfxdemo.h"
+#include "apps/smpdemo.h"
 #include "shell/net_commands.h"
 #include "drivers/pci.h"
 #include "kernel/version.h"
@@ -266,6 +267,8 @@ static void cmd_gfx(int argc, char **argv) {
     gfxdemo_run();
 }
 
+static void cmd_smp(int argc, char **argv) { smpdemo_run(argc, argv); }
+
 static void cmd_lspci(int argc, char **argv) {
     (void)argc; (void)argv;
     pci_list();
@@ -317,6 +320,7 @@ static const struct command commands[] = {
     { "host",    "<name>",        "DNS lookup: name -> address", cmd_host   },
     { "arp",     "",              "the ARP cache (IP -> MAC)",  cmd_arp     },
     { "lspci",   "",              "list the PCI devices",       cmd_lspci   },
+    { "smp",     "[limit]",       "CPUs + parallel prime count", cmd_smp     },
     { "panic",   "[ud2|pf]",      "crash on purpose (panic)", cmd_panic },
     { "reboot",  "",              "restart the computer",                 cmd_reboot  },
 };

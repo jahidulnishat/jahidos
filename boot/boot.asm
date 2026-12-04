@@ -28,6 +28,7 @@ align 4
 
 section .data
 align 4096
+global boot_page_directory         ; the other CPUs start with it too (smp.c)
 boot_page_directory:
 %assign i 0
 %rep BOOT_MAPPED

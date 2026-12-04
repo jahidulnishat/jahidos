@@ -50,6 +50,9 @@ void gdt_init(void) {
     gdt_flush((uint32_t)&gp);
 }
 
+/* another CPU: load the same table (it has no TSS of its own: it never runs ring 3) */
+void gdt_load(void) { gdt_flush((uint32_t)&gp); }
+
 /* Entry 5 describes the Task State Segment: 0x89 = present, ring 0,
  * "32-bit TSS (available)". Byte granularity, so limit = size - 1. */
 void gdt_set_tss(uint32_t base, uint32_t limit) {

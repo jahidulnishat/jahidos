@@ -35,7 +35,7 @@ DEPS     := $(OBJS:.o=.d) build/user/ulib.c.d $(patsubst %,build/user/%.c.d,$(PR
 KERNEL := build/jahidos.bin
 ISO    := jahidos.iso
 DISK   := disk.img
-QEMU   := qemu-system-i386 -m 128 -netdev user,id=net0 -device e1000,netdev=net0
+QEMU   := qemu-system-i386 -m 128 -smp 4 -netdev user,id=net0 -device e1000,netdev=net0
 # the hard disk on IDE primary master; -boot d = boot from the CD, not the disk
 QEMU_DISK := -drive file=$(DISK),format=raw,if=ide,index=0 -boot d
 

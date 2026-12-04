@@ -16,6 +16,7 @@
 #include "arch/irq.h"
 #include "drivers/timer.h"
 #include "drivers/mouse.h"
+#include "arch/smp.h"
 #include "drivers/keyboard.h"
 #include "lib/kprintf.h"
 #include "shell/shell.h"
@@ -161,6 +162,10 @@ void kernel_main(uint32_t magic, uint32_t mbi_phys) {
             fail("DHCP: no answer (set an address with ifconfig)");
         }
     }
+
+    smp_init();                           /* wake the other CPUs */
+    ksnprintf(msg, sizeof msg, "SMP: %d of %d CPUs running (try 'smp')", smp_online(), smp_cpus());
+    if (smp_online() == smp_cpus()) ok(msg); else fail(msg);
 
     run_crash_test();
 

@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 void gdt_init(void);
+void gdt_load(void);       /* load the table on another CPU */
 void gdt_set_tss(uint32_t base, uint32_t limit);   /* fills entry 5 (used by tss.c) */
 
 #endif

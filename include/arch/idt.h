@@ -14,6 +14,7 @@ struct registers {
 };
 
 void idt_init(void);
+void idt_load(void);       /* load the table on another CPU */
 void idt_set_gate(uint8_t num, uint32_t handler, uint16_t selector, uint8_t flags);
 
 #endif
