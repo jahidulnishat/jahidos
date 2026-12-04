@@ -17,6 +17,7 @@
 #include "shell/fs_commands.h"
 #include "apps/synctest.h"
 #include "apps/gfxdemo.h"
+#include "shell/net_commands.h"
 #include "drivers/pci.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
@@ -310,6 +311,11 @@ static const struct command commands[] = {
     { "synctest","",              "mutex and semaphore demo", cmd_synctest },
     { "snake",   "",              "play Snake (arrows/WASD)",  cmd_snake   },
     { "gfx",     "",              "graphics mode demo (800x600)", cmd_gfx     },
+    { "ifconfig","[ip mask gw]",  "network settings",           cmd_ifconfig },
+    { "dhcp",    "",              "get an address by DHCP",     cmd_dhcp    },
+    { "ping",    "<host> [count]","ping a computer",            cmd_ping    },
+    { "host",    "<name>",        "DNS lookup: name -> address", cmd_host   },
+    { "arp",     "",              "the ARP cache (IP -> MAC)",  cmd_arp     },
     { "lspci",   "",              "list the PCI devices",       cmd_lspci   },
     { "panic",   "[ud2|pf]",      "crash on purpose (panic)", cmd_panic },
     { "reboot",  "",              "restart the computer",                 cmd_reboot  },

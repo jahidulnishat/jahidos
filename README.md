@@ -5,8 +5,8 @@ A small hobby operating system for 32-bit x86 PCs, written from scratch in C, wi
 It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard disk directly. It manages its
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
-reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode, and a Snake game. It has no
-libc and no outside code: about 7,100 lines in total.
+reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode, a network stack that can ping the internet, and a Snake game. It has no
+libc and no outside code: about 8,300 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -23,6 +23,7 @@ libc and no outside code: about 7,100 lines in total.
   - COM1 serial port for debug logs
   - IDE/ATA hard disk (PIO, LBA28)
   - PCI bus scan (`lspci`)
+  - Intel e1000 network card (DMA descriptor rings, interrupts)
   - Bochs/QEMU graphics adapter: 800x600 in 32-bit color through a linear framebuffer, with shapes, the VGA font and a fixed-point Mandelbrot set (`gfx`), and a clean switch back to the text screen
 - **Memory**
   - reads the BIOS memory map from GRUB
@@ -36,15 +37,20 @@ libc and no outside code: about 7,100 lines in total.
 - **User-space shell**: `run sh` starts a shell that is itself a ring-3 program. It reads the keyboard through system calls and starts `/bin` programs (`ls`, `cat`, `echo` (with `> file`), `mkdir`, `rm`, `guess`, ...) with `spawn` + `wait`.
 - **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
 - **FAT16 filesystem** with subdirectories and long file names (VFAT): `ls`, `cd`, `mkdir`, `cat`, `write`, `cp`, `rm`, `df`, and `run` loads programs from `/bin`. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
+- **Network stack**: Ethernet, ARP, IPv4, ICMP, UDP, a DHCP client (gets its address, gateway and DNS server at boot) and a DNS client. `ping example.com` really reaches the internet through QEMU's NAT.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
 
 ## Screenshots
 
-| Graphics mode (`gfx`) | Demand paging (`run vmtest`) |
+| Graphics mode (`gfx`) | Network (`ifconfig`, `ping`, `host`) |
 |---|---|
-| ![gfx](docs/screenshots/phase18.png) | ![vmtest](docs/screenshots/phase17.png) |
+| ![gfx](docs/screenshots/phase18.png) | ![network](docs/screenshots/phase19.png) |
+
+| Demand paging (`run vmtest`) | |
+|---|---|
+| ![vmtest](docs/screenshots/phase17.png) | Memory is real only once it is touched: `malloc(2 MB)` costs 4 KB until the program writes to it. A runaway recursion hits the 1 MB stack limit and only that program dies. |
 
 | Shell | Memory manager |
 |---|---|
@@ -85,6 +91,9 @@ libc and no outside code: about 7,100 lines in total.
 | `snake` | play Snake |
 | `gfx` | switch to 800x600 graphics and draw a demo; any key goes back |
 | `lspci` | list the devices on the PCI bus |
+| `ifconfig [ip mask gw]` / `dhcp` | show or set the network settings / ask DHCP again |
+| `ping <host> [count]` | ping an address or a name (`ping example.com`) |
+| `host <name>` / `arp` | DNS lookup / the ARP cache |
 | `ls [dir]` / `df` | list a directory / disk and filesystem usage |
 | `cd [dir]` / `pwd` / `mkdir <dir>` | change, show, make directories (the prompt shows where you are) |
 | `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
@@ -115,7 +124,7 @@ Build and run:
 git clone https://github.com/jahidulnishat/jahidos.git
 cd jahidos
 make            # builds the kernel, the user programs (ELF), jahidos.iso and disk.img
-make run        # boots it in QEMU with the hard disk; the serial log appears in your terminal
+make run        # boots it in QEMU with the hard disk and a network card; the serial log appears in your terminal
 ```
 
 Other targets:
@@ -150,7 +159,8 @@ jahidos/
 │                    sync.c (mutex, semaphore), syscall.c (int 0x80), process.c (processes),
 │                    file.c (open files), elf.c (ELF loader), modules.c
 ├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk),
-│                    pci.c, gfx.c (graphics mode)
+│                    pci.c, gfx.c (graphics mode), e1000.c (network card)
+├── net/             net.c (Ethernet, network task), arp.c, ipv4.c (IP + ICMP), udp.c, dhcp.c, dns.c
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
 ├── fs/              fat.c (FAT16: directories, long names), path.c (clean absolute paths)
 ├── lib/             string.c, kprintf.c
@@ -196,7 +206,8 @@ jahidos/
 - [x] Phase 16: keyboard input for user programs, Ctrl+C, `spawn`/`wait`, and a user-space shell
 - [x] Phase 17: higher-half kernel, demand paging, `sbrk` and `malloc`
 - [x] Phase 18: graphics mode with a linear framebuffer (Bochs/QEMU adapter found over PCI)
-- [ ] Networking (QEMU's e1000 card already shows up in `lspci`)
+- [x] Phase 19: network stack: e1000 driver, ARP, IPv4, ICMP (`ping`), UDP, DHCP, DNS
+- [ ] TCP, and an HTTP client
 - [ ] Graphics for user programs (map the framebuffer into a process), a mouse driver and windows
 - [ ] Multiple CPUs (SMP)
 

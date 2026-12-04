@@ -11,7 +11,7 @@
 CC := $(shell command -v i686-elf-gcc 2>/dev/null || echo gcc)
 LD := $(shell command -v i686-elf-ld 2>/dev/null || echo ld)
 
-KERNEL_DIRS := boot arch kernel drivers mm fs lib shell apps
+KERNEL_DIRS := boot arch kernel drivers mm fs net lib shell apps
 CFLAGS   := -m32 -std=gnu99 -ffreestanding -O2 -g -Wall -Wextra \
             -fno-pie -fno-stack-protector -fno-builtin -nostdlib \
             -fno-tree-loop-distribute-patterns \
@@ -35,7 +35,7 @@ DEPS     := $(OBJS:.o=.d) build/user/ulib.c.d $(patsubst %,build/user/%.c.d,$(PR
 KERNEL := build/jahidos.bin
 ISO    := jahidos.iso
 DISK   := disk.img
-QEMU   := qemu-system-i386 -m 128
+QEMU   := qemu-system-i386 -m 128 -netdev user,id=net0 -device e1000,netdev=net0
 # the hard disk on IDE primary master; -boot d = boot from the CD, not the disk
 QEMU_DISK := -drive file=$(DISK),format=raw,if=ide,index=0 -boot d
 

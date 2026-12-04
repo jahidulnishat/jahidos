@@ -8,6 +8,8 @@
 #include "kernel/version.h"
 #include "drivers/vga.h"
 #include "drivers/gfx.h"
+#include "net/net.h"
+#include "net/dhcp.h"
 #include "drivers/serial.h"
 #include "arch/gdt.h"
 #include "arch/idt.h"
@@ -141,6 +143,20 @@ void kernel_main(uint32_t magic, uint32_t mbi_phys) {
         }
     } else {
         fail("No hard disk (files disabled; run with: make run)");
+    }
+
+    if (net_init()) {
+        char mac[18], ip[16];
+        net_format_mac(net_cfg.mac, mac);
+        ksnprintf(msg, sizeof msg, "Network card: Intel e1000, MAC %s", mac);
+        ok(msg);
+        if (dhcp_configure(3000) == 0) {
+            net_format_ip(net_cfg.ip, ip);
+            ksnprintf(msg, sizeof msg, "DHCP: address %s (try 'ping 10.0.2.2')", ip);
+            ok(msg);
+        } else {
+            fail("DHCP: no answer (set an address with ifconfig)");
+        }
     }
 
     run_crash_test();

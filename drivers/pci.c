@@ -20,6 +20,20 @@ uint32_t pci_read(uint8_t bus, uint8_t slot, uint8_t func, uint8_t offset) {
     return inl(PCI_DATA);
 }
 
+void pci_write(uint8_t bus, uint8_t slot, uint8_t func, uint8_t offset, uint32_t value) {
+    uint32_t addr = 0x80000000u | (uint32_t)bus << 16 | (uint32_t)(slot & 31) << 11 |
+                    (uint32_t)(func & 7) << 8 | (offset & 0xFC);
+    outl(PCI_ADDRESS, addr);
+    outl(PCI_DATA, value);
+}
+
+/* Command register (offset 4): bit 1 = respond to memory accesses,
+ * bit 2 = bus master (the device may read/write RAM itself: DMA) */
+void pci_enable_bus_master(const struct pci_device *d) {
+    uint32_t cmd = pci_read(d->bus, d->slot, d->func, 0x04);
+    pci_write(d->bus, d->slot, d->func, 0x04, (cmd & 0xFFFF) | 0x06);
+}
+
 /* Call fn for every device that answers (vendor 0xFFFF = nobody there) */
 static int scan(int (*fn)(const struct pci_device *d, void *ctx), void *ctx) {
     for (int bus = 0; bus < 256; bus++)

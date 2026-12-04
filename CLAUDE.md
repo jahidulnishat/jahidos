@@ -13,7 +13,7 @@ Author: Md Jahidul Kamal Islam (GitHub: jahidulnishat).
 | Command | What it does |
 |---|---|
 | `make` | build `build/jahidos.bin`, `build/programs/*.elf`, `jahidos.iso` and `disk.img` (created only if missing) |
-| `make run` | boot in QEMU with disk.img on IDE primary master (`-boot d`), serial log in the terminal |
+| `make run` | boot in QEMU with disk.img on IDE primary master (`-boot d`) + e1000 NIC on user-mode NAT, serial log in the terminal |
 | `make cleandisk` | delete disk.img (user files!) |
 | `make debug` | boot paused, attach gdb on :1234 |
 | `make clean` | remove build outputs |
@@ -32,7 +32,8 @@ arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stu
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler), sync.c (mutex, semaphore),
                syscall.c (int 0x80), process.c (user programs), file.c (open files), elf.c (ELF loader),
                modules.c (GRUB modules)
-drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics)
+drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics) e1000.c (NIC)
+net/           net.c (core, Ethernet, net task) arp.c ipv4.c (IP+ICMP) udp.c dhcp.c dns.c
 fs/            fat.c (FAT16: subdirectories, VFAT long names) path.c (path_resolve, path_basename)
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
@@ -127,8 +128,15 @@ docs/screenshots/  PNGs for the README
   of VRAM (QEMU keeps text chars + font there) so text mode survives. QEMU changes VGA regs on enable:
   `vga_save()`/`vga_restore()` around it. Font = VGA plane 2, copied at boot (`gfx_font_init`, text mode).
   No FPU in the kernel: fixed-point 16.16 with 64-bit multiply (no 64-bit division: needs libgcc).
+- Network (Phase 19): e1000 (PCI 8086:100E, BAR0 MMIO, IRQ from PCI config 0x3C, bus master on). RX/TX
+  descriptor rings + 2 KB buffers from `pmm_alloc_frames` (physical for the card, P2V for us). The IRQ only
+  posts a semaphore; the "net" task drains frames and runs ARP/IPv4/ICMP/UDP (handlers may sleep/send).
+  IPs are host byte order in variables, htonl() into packets. `net_checksum` returns the value ready to
+  store. QEMU user net: we 10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3; DHCP runs at boot (3 s timeout).
+  Inbound connections from the host do not reach the guest (NAT) unless hostfwd is added.
 - Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
-  `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes.
+  `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes;
+  `NETDUMP=x.pcap` records all network packets.
 - `kernel/modules.c` saves GRUB's modules and `pmm_reserve`s them; must run right after `pmm_init`.
 - `kernel/elf.c` validates every header field (untrusted input), maps PT_LOAD segments into the process's
   directory (code read-only, data RW), copies via P2V(frame); .bss pages come pre-zeroed.
@@ -172,5 +180,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 16 — stdin for user programs, Ctrl+C + deferred kill, spawn/wait, argc/argv, user shell `sh` + ls cat echo mkdir rm guess (v0.16)
 - [x] Phase 17 — higher-half kernel (0xC0000000), P2V/V2P, MMIO window, demand paging: sbrk + malloc, lazy stack growth, `vmtest` (v0.17)
 - [x] Phase 18 — PCI scan (`lspci`), BGA 800x600x32 framebuffer, VGA font, `gfx` demo with Mandelbrot, back to text mode (v0.18)
+- [x] Phase 19 — e1000 driver, Ethernet/ARP/IPv4/ICMP/UDP, DHCP at boot, DNS, ifconfig dhcp ping host arp (v0.19)
 
-Current version: **v0.18**
+Current version: **v0.19**
