@@ -18,6 +18,7 @@ struct task {
     uint32_t wake_tick;              /* when SLEEPING: wake up at this tick      */
     uint32_t cpu_ticks;              /* timer ticks spent running                */
     uint8_t  ring;                   /* 0 = kernel thread, 3 = user process      */
+    uint32_t *page_dir;              /* address space (kernel directory, or the process's own) */
     void   (*entry)(void *arg);
     void    *arg;
     void   (*on_exit)(void *arg);    /* optional cleanup when it exits/is killed */

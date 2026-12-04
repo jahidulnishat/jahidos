@@ -15,6 +15,7 @@ void     pmm_free_frames(uint32_t addr, uint32_t count);
 uint32_t pmm_total_frames(void);             /* usable RAM, in frames       */
 uint32_t pmm_used_frames(void);              /* usable frames in use now    */
 uint32_t pmm_highest_address(void);          /* end of the highest usable RAM */
+void     pmm_limit(uint32_t max_addr);       /* never hand out frames at or above this */
 void     pmm_print_map(void);                /* print the BIOS memory map   */
 
 #endif

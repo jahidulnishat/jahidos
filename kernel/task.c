@@ -19,6 +19,8 @@
 #include "drivers/timer.h"
 #include "arch/irq.h"
 #include "arch/tss.h"
+#include "arch/paging.h"
+#include "kernel/process.h"
 #include "mm/heap.h"
 #include "lib/string.h"
 
@@ -75,6 +77,8 @@ static int schedule(void) {
         current = next;
         /* if `next` is interrupted while in ring 3, the CPU must land on ITS kernel stack */
         if (next->stack) tss_set_kernel_stack((uint32_t)next->stack + TASK_STACK_SIZE);
+        /* switch address space (safe here: the kernel part is the same in all of them) */
+        paging_switch(next->page_dir);
         slice = 0;
         switch_context(&prev->esp, next->esp);
         /* ...we come back here when `prev` is chosen again */
@@ -122,6 +126,7 @@ int task_create(const char *name, void (*entry)(void *), void *arg, void (*on_ex
     for (int i = 0; i < TASK_NAME_LEN - 1 && name[i]; i++) t->name[i] = name[i];
     t->entry = entry; t->arg = arg; t->on_exit = on_exit;
     t->stack = stack;
+    t->page_dir = paging_kernel_directory();   /* a process switches to its own later */
     stack[0] = STACK_CANARY;
 
     /* Build a stack that looks like the task called switch_context:
@@ -207,6 +212,7 @@ static void idle_task(void *arg) {
     (void)arg;
     for (;;) {
         reap();
+        process_reap();                 /* address spaces of ended background processes */
         task_yield();                   /* halts when there is nothing to do */
     }
 }
@@ -216,6 +222,7 @@ void task_init(void) {
     struct task *t = &tasks[0];         /* the code running right now */
     t->id = next_id++;
     memcpy(t->name, "shell", 6);
+    t->page_dir = paging_kernel_directory();
     t->state = TASK_RUNNING;
     current = t;
 

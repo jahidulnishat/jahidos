@@ -34,7 +34,7 @@ drivers/       vga.c serial.c timer.c keyboard.c rtc.c
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, parser) commands.c (command table)
-user/          ring-3 programs: ulib.c (syscall wrappers, print) hello.c count.c busy.c evil.c hack.c
+user/          ring-3 programs: ulib.c (syscall wrappers, print) hello.c count.c busy.c secret.c evil.c hack.c
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`)
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
 iso/boot/grub/ grub.cfg
@@ -88,7 +88,13 @@ docs/screenshots/  PNGs for the README
 - TSS (`arch/i386/tss.c`, GDT entry 5): scheduler sets `esp0` = top of the next task's kernel stack.
 - Exceptions with `(cs & 3) == 3` -> `process_crash()` kills the process; kernel faults still panic.
 - Adding a user program: new `user/x.c` with `void x_main(void)`, then one line in the `programs` table
-  in `kernel/process.c`. All processes share one address space (no per-process page directory yet).
+  in `kernel/process.c`.
+- Address spaces (Phase 11): 0-1 GB = kernel identity map, page tables built at boot and SHARED by every
+  page directory (never add kernel tables after boot). 1-3 GB = private per process (`paging_map`,
+  `paging_alloc_user`, `paging_destroy_directory`). PMM is limited to < 1 GB (`pmm_limit`) so the kernel
+  can always reach a frame through the identity map. `task->page_dir` is loaded by the scheduler.
+- A process's address space is freed only after its task is dead and switched away: foreground by
+  `process_wait`, background (`&`) by `process_reap()` in the idle task. `vga_putc` is irq-safe.
 - RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
 - Snake draws with `vga_put_at` (CP437 block/box characters), timing from `timer_ticks()`, input from
   `kbd_poll()`. Body buffer comes from `kmalloc` and is freed on exit.
@@ -106,5 +112,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 8 — CMOS RTC `time`, paging with identity map + NULL guard page, CR2 on panic (v0.8)
 - [x] Phase 9 — preemptive multitasking: kernel threads, round-robin scheduler, sleep/block, `ps` `spawn` `kill` (v0.9)
 - [x] Phase 10 — user mode: TSS, ring-3 processes, `int 0x80` system calls, `run <program>`, faults kill only the process (v0.10)
+- [x] Phase 11 — process isolation: page directory per process, private user space 1-3 GB, `run x &` (v0.11)
 
-Current version: **v0.10**
+Current version: **v0.11**

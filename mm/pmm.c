@@ -117,6 +117,15 @@ uint32_t pmm_total_frames(void)    { return total_frames; }
 uint32_t pmm_used_frames(void)     { return used_frames; }
 uint32_t pmm_highest_address(void) { return highest; }
 
+/* Paging identity-maps only the first 1 GB, so frames above that are
+ * unreachable for the kernel: take them out of the pool. */
+void pmm_limit(uint32_t max_addr) {
+    if (highest <= max_addr) return;
+    for (uint32_t f = max_addr / PAGE_SIZE; f < highest / PAGE_SIZE; f++)
+        if (!test(f)) { set(f); total_frames--; }
+    highest = max_addr;
+}
+
 void pmm_print_map(void) {
     kprintf("BIOS memory map (from GRUB):\n");
     for (int i = 0; i < map_count; i++) {

@@ -7,6 +7,7 @@
  */
 #include "drivers/vga.h"
 #include "arch/io.h"
+#include "arch/irq.h"
 
 static volatile uint16_t *const VGA = (uint16_t *)0xB8000;
 
@@ -41,11 +42,11 @@ static void scroll(void) {
     row = VGA_HEIGHT - 1;
 }
 
-void vga_putc(char c) {
+static void putc_unlocked(char c) {
     switch (c) {
     case '\n': col = 0; row++; break;
     case '\r': col = 0; break;
-    case '\t': do vga_putc(' '); while (col % 4); return;
+    case '\t': do putc_unlocked(' '); while (col % 4); return;
     case '\b':                                 /* step back and erase */
         if (col > 0) col--;
         else if (row > top) { row--; col = VGA_WIDTH - 1; }
@@ -57,6 +58,14 @@ void vga_putc(char c) {
     }
     if (row == VGA_HEIGHT) scroll();
     move_cursor();
+}
+
+/* Several tasks may print at once: each character is placed with
+ * interrupts off, so row/col can never be changed halfway. */
+void vga_putc(char c) {
+    uint32_t flags = irq_save();
+    putc_unlocked(c);
+    irq_restore(flags);
 }
 
 void vga_write(const char *s) { while (*s) vga_putc(*s++); }

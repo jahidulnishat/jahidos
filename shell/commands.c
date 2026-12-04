@@ -89,9 +89,8 @@ static void cmd_mem(int argc, char **argv) {
     kprintf("Kernel heap:\n");
     kprintf("  Size:  %6u KB, in use: %u bytes in %u blocks, %u free blocks\n",
             h.size / 1024, h.used, h.blocks_used, h.blocks_free);
-    kprintf("Paging: %s, %u MB identity-mapped with %u page tables, directory at 0x%08X\n",
-            paging_enabled() ? "on" : "off", paging_mapped_bytes() / (1024 * 1024),
-            paging_tables(), paging_directory());
+    kprintf("Paging: %s, kernel %u MB identity-mapped (%u tables), user space 1-3 GB\n",
+            paging_enabled() ? "on" : "off", paging_mapped_bytes() / (1024 * 1024), paging_tables());
     kprintf("Type 'mem map' for the BIOS memory map.\n");
 }
 
@@ -230,10 +229,12 @@ static void cmd_kill(int argc, char **argv) {
 }
 
 static void cmd_run(int argc, char **argv) {
-    if (argc != 2) { kprintf("Usage: run <program>\n"); process_list(); return; }
-    int id = process_spawn(argv[1]);
+    int background = argc == 3 && strcmp(argv[2], "&") == 0;
+    if (argc != 2 && !background) { kprintf("Usage: run <program> [&]\n"); process_list(); return; }
+    int id = process_spawn(argv[1], background);
     if (id == -1) { kprintf("No program called '%s'.\n", argv[1]); process_list(); return; }
     if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
+    if (background) { kprintf("[%d] %s started in the background\n", id, argv[1]); return; }
     int code = process_wait(id);
     vga_set_fg(DARK_GREY);
     if (code == EXIT_CRASHED)     kprintf("[%s crashed; the kernel is fine]\n", argv[1]);
@@ -261,7 +262,7 @@ static const struct command commands[] = {
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
     { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
-    { "run",    "<program>", "run a user program in ring 3 (no args: list)", cmd_run },
+    { "run",    "<prog> [&]","run a user program in ring 3 (no args: list)", cmd_run },
     { "ps",     "",          "list running tasks",                   cmd_ps     },
     { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
     { "kill",   "<id>",      "stop a task",                          cmd_kill   },
