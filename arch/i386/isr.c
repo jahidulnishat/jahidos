@@ -26,7 +26,7 @@ static const char *exception_names[32] = {
 };
 
 void isr_handler(struct registers *r) {
-    if (r->int_no == 0x80) { syscall_handler(r); return; }
+    if (r->int_no == 0x80) { syscall_handler(r); process_check_kill(r); return; }
 
     const char *name = r->int_no < 32 ? exception_names[r->int_no] : "Unknown";
     /* A user program (ring 3) crashed: kill only that process, not the OS */

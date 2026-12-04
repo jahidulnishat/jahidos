@@ -25,11 +25,18 @@ int32_t  sys_mkdir(const char *path);
 int32_t  sys_unlink(const char *path);
 int32_t  sys_chdir(const char *path);
 int32_t  sys_getcwd(char *buf, uint32_t size);
+int32_t  sys_spawn(const char *program, const char *args, int flags);   /* pid */
+int32_t  sys_wait(int32_t pid);     /* exit code (EXIT_KILLED after Ctrl+C) */
 
 /* ---- helpers ---- */
 void     print(const char *s);
 void     print_num(int32_t n);
 void     print_hex(uint32_t n);      /* 0x + 8 hex digits */
+void     print_padded(const char *s, int width);   /* left-aligned in `width` columns */
+void     print_num_padded(int32_t n, int width);   /* right-aligned */
+int      getchar(void);             /* one key from the keyboard (waits); -1 = none */
+int      readline(char *buf, int max);   /* with echo + backspace; -1 on Ctrl+C */
+int      atoi(const char *s);
 const char *strerror(int32_t err);   /* "no such file or directory" */
 uint32_t get_cpl(void);             /* current privilege level: 3 in user mode */
 
@@ -38,6 +45,7 @@ int    strcmp(const char *a, const char *b);
 void  *memcpy(void *dst, const void *src, size_t n);
 void  *memset(void *dst, int c, size_t n);
 
-int main(void);                     /* every program provides this; return = exit code */
+/* Every program provides main; argv[0] is the program name. return = exit code */
+int main(int argc, char **argv);
 
 #endif

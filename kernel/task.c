@@ -150,13 +150,26 @@ void task_exit(void) {
     panic("task_exit: a dead task was scheduled");
 }
 
+/* Kernel threads die at once. A user process may be inside a system call
+ * (holding a lock, half-way through a disk write), so it is only MARKED:
+ * we wake it if it waits, and it exits as soon as it is about to return
+ * to ring 3 (process_check_kill, from the interrupt/syscall exit path). */
 int task_kill(int id) {
     if (id == tasks[0].id || (idle && id == idle->id)) return -1;   /* never the shell or idle */
-    if (id == current->id) task_exit();
     uint32_t flags = irq_save();
     for (int i = 0; i < MAX_TASKS; i++) {
         struct task *t = &tasks[i];
         if (t->id != id || t->state == TASK_UNUSED || t->state == TASK_DEAD) continue;
+        if (t->ring == 3) {
+            t->kill_pending = 1;
+            if (t->state == TASK_BLOCKED || t->state == TASK_SLEEPING) {
+                t->state = TASK_READY;       /* waiters re-check their condition */
+                t->wait_chan = 0;
+            }
+            irq_restore(flags);
+            return 0;
+        }
+        if (t == current) { irq_restore(flags); task_exit(); }
         if (t->on_exit) t->on_exit(t->arg);
         t->state = TASK_DEAD;
         irq_restore(flags);

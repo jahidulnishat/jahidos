@@ -20,6 +20,7 @@ struct task {
     uint8_t  ring;                   /* 0 = kernel thread, 3 = user process      */
     uint32_t *page_dir;              /* address space (kernel directory, or the process's own) */
     const void *wait_chan;           /* BLOCKED in task_wait_on: what we wait for */
+    volatile int kill_pending;       /* ring 3: die when returning to user mode */
     void   (*entry)(void *arg);
     void    *arg;
     void   (*on_exit)(void *arg);    /* optional cleanup when it exits/is killed */

@@ -231,9 +231,20 @@ static void cmd_kill(int argc, char **argv) {
 }
 
 static void cmd_run(int argc, char **argv) {
-    int background = argc == 3 && strcmp(argv[2], "&") == 0;
-    if (argc != 2 && !background) { kprintf("Usage: run <program> [&]\n"); process_list(); return; }
-    int id = process_spawn(argv[1], fs_cwd(), background);
+    if (argc < 2) { kprintf("Usage: run <program> [args...] [&]\n"); process_list(); return; }
+    int background = strcmp(argv[argc - 1], "&") == 0;
+    if (background) argc--;
+    char args[128];                              /* the arguments, quoted again if needed */
+    int len = 0;
+    for (int i = 2; i < argc; i++) {
+        int quote = 0;
+        for (const char *c = argv[i]; *c; c++) if (*c == ' ') quote = 1;
+        len += ksnprintf(args + len, sizeof args - (uint32_t)len, quote ? "%s\"%s\"" : "%s%s",
+                         i > 2 ? " " : "", argv[i]);
+        if (len >= (int)sizeof args - 1) { kprintf("run: arguments too long\n"); return; }
+    }
+    args[len] = '\0';
+    int id = process_spawn(argv[1], args, fs_cwd(), background);
     if (id == -1) { kprintf("Cannot run '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id == -3) { kprintf("Cannot load '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
@@ -241,7 +252,7 @@ static void cmd_run(int argc, char **argv) {
     int code = process_wait(id);
     vga_set_fg(DARK_GREY);
     if (code == EXIT_CRASHED)     kprintf("[%s crashed; the kernel is fine]\n", argv[1]);
-    else if (code == EXIT_KILLED) kprintf("\n[%s stopped with Esc]\n", argv[1]);
+    else if (code == EXIT_KILLED) kprintf("\n[%s stopped with Ctrl+C]\n", argv[1]);
     else                          kprintf("[%s exited with code %d]\n", argv[1], code);
 }
 
@@ -278,7 +289,7 @@ static const struct command commands[] = {
     { "cp",      "<from> <to>",   "copy a file (into a dir too)", cmd_cp     },
     { "rm",      "<path>",        "delete a file or empty dir",  cmd_rm      },
     { "df",      "",              "disk and filesystem usage",            cmd_df      },
-    { "run",     "<prog> [&]",    "run a ring-3 program (&: bg)", cmd_run },
+    { "run",     "<prog> [&]",    "run a program [args] [&]", cmd_run },
     { "ps",      "",              "list running tasks",                   cmd_ps      },
     { "spawn",   "<demo>",        "start a status bar demo", cmd_spawn },
     { "kill",    "<id>",          "stop a task",                          cmd_kill    },

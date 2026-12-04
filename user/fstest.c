@@ -20,7 +20,8 @@ static int fail(const char *what, int32_t err) {
     return 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     char name[40];
     int32_t r = sys_mkdir("/fstest");
     if (r < 0) return fail("mkdir /fstest", r);

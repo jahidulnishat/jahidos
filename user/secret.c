@@ -8,7 +8,8 @@
 
 static volatile uint32_t my_secret;        /* in .bss: starts as 0 */
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     int32_t pid = sys_getpid();
     uint32_t mine = 1000 * (uint32_t)pid + 7;
 

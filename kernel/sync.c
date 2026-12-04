@@ -20,7 +20,7 @@ void mutex_lock(struct mutex *m) {
     struct task *me = task_current();
     if (me && m->locked && m->owner == me->id)
         panic("mutex_lock: task locks a mutex it already holds (deadlock)");
-    /* A task killed while holding the lock (e.g. a process stopped with Esc
+    /* A task killed while holding the lock (e.g. a kernel thread stopped with `kill`
      * in the middle of SYS_WRITE) never unlocks it: then we take it over. */
     while (m->locked && !(m->owner >= 0 && !task_alive(m->owner))) {
         if (!me) panic("mutex_lock: contended before multitasking started");

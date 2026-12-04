@@ -38,7 +38,7 @@ mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
 shell/         shell.c (line editing, history, "quoted" args, parser) commands.c (command table, 2-column help)
                fs_commands.c (cwd + ls cd pwd mkdir cat write cp rm df)
-user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + hello.c count.c busy.c files.c fstest.c
+user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + sh.c ls.c cat.c echo.c mkdir.c rm.c guess.c hello.c count.c busy.c files.c fstest.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`), synctest.c
 include/       one header per module, mirroring the folders (include/arch/io.h etc.)
@@ -64,7 +64,9 @@ docs/screenshots/  PNGs for the README
 - Screen row 0 is a status bar (title left, uptime clock right, redrawn by the timer IRQ once per second).
   Normal text scrolls in rows 1-24. The panic screen turns the bar off (and does `cli` first).
 - IRQ handlers are registered with `irq_install_handler(n, fn)`; `irq_handler()` sends the EOI after `fn`.
-- Keyboard: ring buffer filled by IRQ 1. `kbd_getchar()` blocks (hlt), `kbd_poll()` returns -1 if empty.
+- Keyboard: ring buffer filled by IRQ 1. `kbd_getchar()` blocks (wait channel = the buffer; returns -1 if the
+  task is being killed), `kbd_poll()` returns -1 if empty. Ctrl+letter = 1..26; Ctrl+C calls the hook from
+  `kbd_set_ctrl_c_hook` (process.c) first.
   Arrow keys come out as KEY_UP/DOWN/LEFT/RIGHT (0x80-0x83).
 - Shell: add a command = write `cmd_xxx(argc, argv)` in shell/commands.c + one line in the `commands` table.
   Use `vga_set_fg()` (not `vga_set_color`) inside commands so the user's `color` background is kept.
@@ -78,10 +80,10 @@ docs/screenshots/  PNGs for the README
 - Multitasking (`kernel/task.c`, `arch/i386/switch.asm`): up to 16 kernel threads, 8 KB kmalloc'ed stacks
   with a canary at the bottom (checked on every switch -> panic on overflow). Round robin, time slice 2 ticks,
   preempted from the timer IRQ via `task_tick()`. Task 0 = shell (boot stack), task 1 = idle (hlt + frees
-  dead stacks). States: ready, running, sleeping (`task_sleep_ms`), blocked (`task_block`/`task_unblock`), dead.
+  dead stacks). States: ready, running, sleeping (`task_sleep_ms`), blocked (`task_wait_on(chan)`/`task_wake_all`), dead.
 - `irq_handler()` sends the EOI BEFORE calling the handler, because the timer handler may switch tasks.
 - Shared data (heap, PMM, task table) is protected with `irq_save()`/`irq_restore()` (uniprocessor: cli is a lock).
-- `kbd_getchar()` blocks the task; the keyboard IRQ unblocks it. Waiting loops use `task_yield()`, not `hlt`.
+- `kbd_getchar()` blocks the task; the keyboard IRQ wakes it. Waiting loops use `task_yield()`, not `hlt`.
 - Demo tasks draw only with `vga_put_at` into status bar slots; kprintf from background tasks is safe since Phase 14 (console lock)
   (a demo that kprintfs would scroll the shell's screen).
 - User programs (Phase 12): every `user/<name>.c` (except ulib.c) becomes `build/programs/<name>.elf`
@@ -105,6 +107,16 @@ docs/screenshots/  PNGs for the README
   struct process. fd 1/2 = console. E* codes in `include/kernel/syscall.h` (shared with ulib).
   `syscall_handler` does `sti` first (int 0x80 is an interrupt gate): syscalls are preemptible.
   Kernel writes INTO user memory only after `paging_user_can_write()` (CR0.WP is off!).
+- Processes (Phase 16): `task_kill` on a ring-3 task only sets `kill_pending` (+ wakes it); it dies in
+  `process_check_kill()`, called at the end of int 0x80 (isr.c) and of IRQs that came from ring 3 (irq.c).
+  So kernel code may hold locks safely; anything that waits must tolerate spurious wake-ups.
+  `foreground` = task id that owns the keyboard (set by `process_wait`, restored after). Ctrl+C kills it,
+  unless it is blocked in read(STDIN): then it gets char 3 (sh/readline cancel the line). Background
+  processes read EOF. Orphans (parent dead) are reaped by `process_reap`.
+  argc/argv: `process_start` copies "name args" to the top of the user stack, splits it ("quotes" ok) and
+  builds a cdecl frame for `_start(argc, argv)`. `run prog a "b c" &` in the kernel shell; SYS_SPAWN/SYS_WAIT
+  (wait only for your own foreground children). `user/sh.c` = user shell: builtins cd pwd exit help,
+  everything else = /bin program.
 - Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
   `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes.
 - `kernel/modules.c` saves GRUB's modules and `pmm_reserve`s them; must run right after `pmm_init`.
@@ -142,5 +154,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 13 — ATA PIO disk driver, FAT16 read/write, ls/cat/write/cp/rm/df, `run` loads from disk (v0.13)
 - [x] Phase 14 — mutex + semaphore (wait channels), console lock, FS lock, `synctest` (v0.14)
 - [x] Phase 15 — FAT subdirectories + long names, cd/pwd/mkdir, file syscalls (open/read/write/close...), `files` `fstest` (v0.15)
+- [x] Phase 16 — stdin for user programs, Ctrl+C + deferred kill, spawn/wait, argc/argv, user shell `sh` + ls cat echo mkdir rm guess (v0.16)
 
-Current version: **v0.15**
+Current version: **v0.16**

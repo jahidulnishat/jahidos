@@ -19,6 +19,7 @@
 #include "arch/paging.h"
 #include "arch/tss.h"
 #include "kernel/task.h"
+#include "kernel/process.h"
 #include "kernel/modules.h"
 #include "drivers/ata.h"
 #include "fs/fat.h"
@@ -120,6 +121,7 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ksnprintf(msg, sizeof msg, "%d user programs loaded by GRUB (ELF modules)", modules_count());
     ok(msg);
     task_init();
+    process_init();                    /* Ctrl+C stops the foreground program */
     ok("Multitasking: round-robin scheduler (shell + idle task)");
 
     if (ata_init() == 0) {

@@ -25,16 +25,21 @@ int32_t  sys_mkdir(const char *path)            { return syscall(SYS_MKDIR, (uin
 int32_t  sys_unlink(const char *path)           { return syscall(SYS_UNLINK, (uint32_t)path, 0, 0); }
 int32_t  sys_chdir(const char *path)            { return syscall(SYS_CHDIR, (uint32_t)path, 0, 0); }
 int32_t  sys_getcwd(char *buf, uint32_t size)   { return syscall(SYS_GETCWD, (uint32_t)buf, size, 0); }
+int32_t  sys_spawn(const char *prog, const char *args, int flags) {
+    return syscall(SYS_SPAWN, (uint32_t)prog, (uint32_t)args, (uint32_t)flags);
+}
+int32_t  sys_wait(int32_t pid)                  { return syscall(SYS_WAIT, (uint32_t)pid, 0, 0); }
 
 void sys_exit(int code) {
     syscall(SYS_EXIT, (uint32_t)code, 0, 0);
     for (;;) { }                    /* never reached */
 }
 
-/* The ELF entry point: the kernel jumps here in ring 3.
- * Runs main() and passes its return value to exit(). */
-__attribute__((section(".text.start"))) void _start(void) {
-    sys_exit(main());
+/* The ELF entry point: the kernel jumps here in ring 3 with argc and argv
+ * on the stack, laid out like a normal call. Runs main() and passes its
+ * return value to exit(). */
+__attribute__((section(".text.start"))) void _start(int argc, char **argv) {
+    sys_exit(main(argc, argv));
 }
 
 /* ---- strings (the compiler may call memcpy/memset for us too) ---- */
@@ -79,13 +84,58 @@ void print_hex(uint32_t v) {
     print(buf);
 }
 
+void print_padded(const char *s, int width) {
+    print(s);
+    for (int n = (int)strlen(s); n < width; n++) print(" ");
+}
+
+void print_num_padded(int32_t v, int width) {
+    int digits = v <= 0 ? 1 : 0;
+    for (int32_t t = v; t; t /= 10) digits++;
+    for (int n = digits; n < width; n++) print(" ");
+    print_num(v);
+}
+
+int atoi(const char *s) {
+    int sign = 1, n = 0;
+    if (*s == '-') { sign = -1; s++; }
+    while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0');
+    return sign * n;
+}
+
+/* ---- keyboard ---- */
+
+int getchar(void) {
+    unsigned char c;
+    return sys_read(STDIN, &c, 1) == 1 ? c : -1;
+}
+
+/* Read a line with echo and backspace. Returns its length, or -1 if the
+ * user pressed Ctrl+C (or there is no keyboard for us). */
+int readline(char *buf, int max) {
+    int len = 0;
+    for (;;) {
+        int c = getchar();
+        if (c < 0) return -1;
+        if (c == 3) { print("^C\n"); return -1; }
+        if (c == '\n') { print("\n"); buf[len] = '\0'; return len; }
+        if (c == '\b') {
+            if (len > 0) { len--; print("\b"); }
+        } else if (c >= ' ' && c < 127 && len < max - 1) {
+            char ch = (char)c;
+            buf[len++] = ch;
+            sys_write(STDOUT, &ch, 1);
+        }
+    }
+}
+
 const char *strerror(int32_t err) {
     static const char *names[] = {
         "ok", "bad address", "no such system call", "bad file descriptor",
         "too many open files", "invalid argument", "out of memory",
         "no such file or directory", "already exists", "not a directory",
         "is a directory", "directory not empty", "no space left",
-        "I/O error", "file too big", "bad name",
+        "I/O error", "file too big", "bad name", "not a program", "no free process slot",
     };
     if (err > 0 || -err >= (int32_t)(sizeof names / sizeof names[0])) return "unknown error";
     return names[-err];

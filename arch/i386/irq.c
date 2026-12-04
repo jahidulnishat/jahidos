@@ -10,6 +10,7 @@
  * the `iret` anyway, so the handler cannot be interrupted by itself.
  */
 #include "arch/irq.h"
+#include "kernel/process.h"
 #include "arch/pic.h"
 #include "arch/gdt.h"
 
@@ -38,4 +39,5 @@ void irq_handler(struct registers *r) {
 
     pic_send_eoi(irq);
     if (handlers[irq]) handlers[irq](r);
+    if ((r->cs & 3) == 3) process_check_kill(r);   /* a killed process dies here */
 }

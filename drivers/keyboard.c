@@ -17,6 +17,7 @@
 #define SC_LSHIFT   0x2A
 #define SC_RSHIFT   0x36
 #define SC_CAPSLOCK 0x3A
+#define SC_CTRL     0x1D      /* left Ctrl; right Ctrl = E0 1D */
 #define SC_EXTENDED 0xE0      /* next byte is an "extended" key (arrows ...) */
 #define SC_RELEASED 0x80
 
@@ -41,13 +42,14 @@ static const char shift_map[128] = {
 static volatile uint8_t buffer[BUF_SIZE];
 static volatile uint32_t head, tail;
 
-static int shift, caps, extended;
-static struct task *waiter;         /* task sleeping in kbd_getchar, if any */
+static int shift, caps, ctrl, extended;
+static int (*ctrl_c_hook)(void);    /* returns 1 if it handled Ctrl+C */
 
+/* Tasks waiting for a key block on the buffer's address (a wait channel) */
 static void push(uint8_t c) {
     uint32_t next = (head + 1) % BUF_SIZE;
     if (next != tail) { buffer[head] = c; head = next; }   /* full: drop key */
-    task_unblock(waiter);                                   /* wake the reader */
+    task_wake_all((const void *)buffer);                    /* wake the readers */
 }
 
 static void keyboard_irq(struct registers *r) {
@@ -58,6 +60,7 @@ static void keyboard_irq(struct registers *r) {
 
     if (extended) {                       /* arrow keys: E0 48/50/4B/4D */
         extended = 0;
+        if ((sc & ~SC_RELEASED) == SC_CTRL) { ctrl = !(sc & SC_RELEASED); return; }   /* right Ctrl */
         if (sc & SC_RELEASED) return;
         switch (sc) {
         case 0x48: push(KEY_UP);    break;
@@ -72,16 +75,22 @@ static void keyboard_irq(struct registers *r) {
     if (sc & SC_RELEASED) {               /* key released */
         sc &= ~SC_RELEASED;
         if (sc == SC_LSHIFT || sc == SC_RSHIFT) shift = 0;
+        if (sc == SC_CTRL) ctrl = 0;
         return;
     }
 
     if (sc == SC_LSHIFT || sc == SC_RSHIFT) { shift = 1; return; }
+    if (sc == SC_CTRL)                      { ctrl = 1; return; }
     if (sc == SC_CAPSLOCK)                  { caps = !caps; return; }
 
     char c = shift ? shift_map[sc] : normal_map[sc];
     if (!c) return;
     /* Caps lock only affects letters, and shift reverses it: Caps+Shift+a = 'a' */
     if (caps && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) c ^= 0x20;
+    if (ctrl && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+        c &= 0x1F;                                    /* Ctrl+A = 1 ... Ctrl+C = 3 ... */
+        if (c == KEY_CTRL_C && ctrl_c_hook && ctrl_c_hook()) return;
+    }
     push((uint8_t)c);
 }
 
@@ -99,16 +108,17 @@ int kbd_poll(void) {
 
 /* Wait for a key. The task is BLOCKED (uses no CPU at all) until the
  * keyboard interrupt wakes it. Interrupts are off between "buffer is
- * empty" and "go to sleep", so a key cannot slip in unnoticed. */
+ * empty" and "go to sleep", so a key cannot slip in unnoticed.
+ * Returns -1 if the task is being killed (see task_kill). */
 int kbd_getchar(void) {
     for (;;) {
         uint32_t flags = irq_save();
         int c = kbd_poll();
         if (c >= 0) { irq_restore(flags); return c; }
-        if (task_current()) {
-            waiter = task_current();
-            task_block();
-            waiter = 0;
+        struct task *me = task_current();
+        if (me && me->kill_pending) { irq_restore(flags); return -1; }
+        if (me) {
+            task_wait_on((const void *)buffer);
         } else {
             __asm__ volatile ("sti; hlt");   /* no tasks yet: just wait */
         }
@@ -117,3 +127,5 @@ int kbd_getchar(void) {
 }
 
 void kbd_flush(void) { tail = head; }
+
+void kbd_set_ctrl_c_hook(int (*hook)(void)) { ctrl_c_hook = hook; }

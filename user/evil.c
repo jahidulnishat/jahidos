@@ -4,7 +4,8 @@
 
 #define KERNEL_ADDRESS 0x00100000      /* where the kernel's code starts */
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     print("Evil program: I will steal kernel memory!\n");
 
     print("  1) Asking the kernel to print kernel memory for me... ");

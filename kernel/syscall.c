@@ -13,6 +13,7 @@
 #include "kernel/task.h"
 #include "kernel/file.h"
 #include "drivers/vga.h"
+#include "drivers/keyboard.h"
 #include "drivers/timer.h"
 #include "arch/paging.h"
 #include "arch/irq.h"
@@ -84,7 +85,26 @@ static int32_t sys_write(uint32_t fd, uint32_t buf, uint32_t len) {
     return n == FS_BAD_NAME ? EBADF : n < 0 ? fs_errno(n) : n;
 }
 
+/* Keyboard: wait for at least one key, then take what else is waiting.
+ * Raw: no echo, no line editing (ulib's readline() does that). Only the
+ * foreground process may read; the others get end-of-file. */
+static int32_t read_keyboard(uint8_t *buf, uint32_t len) {
+    if (!process_is_foreground() || len == 0) return 0;
+    process_set_reading(1);
+    int c = kbd_getchar();                      /* -1: we are being killed */
+    process_set_reading(0);
+    if (c < 0) return 0;
+    uint32_t n = 0;
+    buf[n++] = (uint8_t)c;
+    while (n < len && (c = kbd_poll()) >= 0) buf[n++] = (uint8_t)c;
+    return (int32_t)n;
+}
+
 static int32_t sys_read(uint32_t fd, uint32_t buf, uint32_t len) {
+    if (fd == STDIN) {
+        if (!paging_user_can_write(buf, len)) return EFAULT;
+        return read_keyboard((uint8_t *)buf, len);
+    }
     struct file *f = fd_file(fd);
     if (!f) return EBADF;
     if (len > MAX_IO) len = MAX_IO;
@@ -192,6 +212,23 @@ static int32_t sys_getcwd(uint32_t buf, uint32_t size) {
     return (int32_t)n;
 }
 
+static int32_t sys_spawn(uint32_t uname, uint32_t uargs, uint32_t flags) {
+    char name[FAT_PATH_MAX], args[128] = "";
+    int32_t n = copy_string(uname, name, sizeof name);
+    if (n < 0) return n;
+    if (uargs && (n = copy_string(uargs, args, sizeof args)) < 0) return n;
+    int id = process_spawn(name, args, process_cwd(), (flags & SPAWN_BACKGROUND) != 0);
+    if (id == -1) return ENOENT;
+    if (id == -2) return EBUSY;
+    if (id == -3) return ENOEXEC;
+    return id;
+}
+
+static int32_t sys_wait(uint32_t id) {
+    if (!process_is_child((int)id)) return EINVAL;
+    return process_wait((int)id);
+}
+
 void syscall_handler(struct registers *r) {
     /* int 0x80 is an interrupt gate (IF=0). System calls may take a while
      * (disk), so let the timer and keyboard in: the kernel is preemptible. */
@@ -213,6 +250,8 @@ void syscall_handler(struct registers *r) {
     case SYS_GETCWD:  ret = sys_getcwd(r->ebx, r->ecx);                break;
     case SYS_STAT:    ret = sys_stat(r->ebx, r->ecx);                  break;
     case SYS_SEEK:    ret = sys_seek(r->ebx, r->ecx);                  break;
+    case SYS_SPAWN:   ret = sys_spawn(r->ebx, r->ecx, r->edx);         break;
+    case SYS_WAIT:    ret = sys_wait(r->ebx);                          break;
     default:          ret = ENOSYS;
     }
     r->eax = (uint32_t)ret;              /* popa in isr_common puts it back in EAX */

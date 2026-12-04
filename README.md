@@ -5,8 +5,8 @@ A small hobby operating system for 32-bit x86 PCs, written from scratch in C, wi
 It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard disk directly. It manages its
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
-reach the kernel only through system calls. There is a shell with file commands and a Snake game. It has no
-libc and no outside code: about 5,900 lines in total.
+reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, and a Snake game. It has no
+libc and no outside code: about 6,400 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -29,7 +29,8 @@ libc and no outside code: about 5,900 lines in total.
   - paging: the kernel is identity-mapped and shared by every address space, and page 0 is left unmapped, so a NULL pointer causes a page fault
   - **a separate address space for each process** (1–3 GB is private), so processes cannot see each other's memory
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, stack overflow detection, and mutexes and semaphores (the screen and the disk are protected by locks).
-- **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls (`exit`, `write`, `sleep`, `getpid`, `uptime`). The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running.
+- **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls: files (`open`, `read`, `write`, `close`, `readdir`, `mkdir`, `unlink`, `chdir` ...), the keyboard (`read` from fd 0), and processes (`spawn`, `wait`, `exit`). Programs get `argc`/`argv`. The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running. Ctrl+C stops the foreground program; a killed process dies only when it returns to ring 3, so it never leaves a lock or a half-written file behind.
+- **User-space shell**: `run sh` starts a shell that is itself a ring-3 program. It reads the keyboard through system calls and starts `/bin` programs (`ls`, `cat`, `echo` (with `> file`), `mkdir`, `rm`, `guess`, ...) with `spawn` + `wait`.
 - **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
 - **FAT16 filesystem** with subdirectories and long file names (VFAT): `ls`, `cd`, `mkdir`, `cat`, `write`, `cp`, `rm`, `df`, and `run` loads programs from `/bin`. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
@@ -46,9 +47,9 @@ libc and no outside code: about 5,900 lines in total.
 |---|---|
 | ![Snake](docs/screenshots/phase7.png) | ![Game over](docs/screenshots/snake-gameover.png) |
 
-| Directories and long names | Process isolation |
+| Directories and long names | User-space shell (`run sh`) |
 |---|---|
-| ![Filesystem](docs/screenshots/phase15.png) | ![secret](docs/screenshots/phase12.png) |
+| ![Filesystem](docs/screenshots/phase15.png) | ![sh](docs/screenshots/phase16.png) |
 
 | User mode (`run hello`, `run evil`) | |
 |---|---|
@@ -80,7 +81,7 @@ libc and no outside code: about 5,900 lines in total.
 | `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
 | `write <file> <text>` | create or replace a file with the text |
 | `cp <from> <to>` / `rm <path>` | copy a file (into a directory too) / delete a file or an empty directory |
-| `run <program> [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Esc stops a foreground program. Programs: `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
+| `run <program> [args] [&]` | load `/bin/<program>.elf` and run it in ring 3 (`./x` or `/dir/x.elf` runs any file). `&` runs it in the background, and Ctrl+C stops a foreground program. Try `run sh` for the user shell. Programs: `sh`, `ls`, `cat`, `echo`, `mkdir`, `rm`, `guess`, `hello`, `count`, `busy`, `secret`, `evil`, `hack`, `files`, `fstest` |
 | `help [command]` | all commands, or how to use one |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
@@ -145,6 +146,7 @@ jahidos/
 ├── lib/             string.c, kprintf.c
 ├── shell/           shell.c (line editing, history, parser), commands.c (command table), fs_commands.c
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
+│                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c,
 │                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
 ├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
@@ -181,7 +183,7 @@ jahidos/
 - [x] Phase 13: ATA disk driver and a FAT16 filesystem, with programs loaded from the disk
 - [x] Phase 14: mutexes and semaphores; the screen and the filesystem are task-safe
 - [x] Phase 15: subdirectories, long file names, and file system calls for user programs
-- [ ] Keyboard input for user programs, and a user-space shell
+- [x] Phase 16: keyboard input for user programs, Ctrl+C, `spawn`/`wait`, and a user-space shell
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
 - [ ] VESA framebuffer graphics
 

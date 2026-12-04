@@ -8,7 +8,8 @@ static int check(int32_t r, const char *what) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     char cwd[128];
     sys_getcwd(cwd, sizeof cwd);
     print("files: started in "); print(cwd); print("\n");

@@ -3,7 +3,8 @@
  * in USER mode, using the kernel stack from the TSS) lets others run. */
 #include "user/ulib.h"
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     print("Busy in ring 3 for 3 seconds (one dot = 2 million loops): ");
     uint32_t end = sys_uptime() + 300, loops = 0;
     while (sys_uptime() < end) {

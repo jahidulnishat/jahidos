@@ -36,6 +36,8 @@
 #define MAX_PROCESSES    8
 #define USER_STACK_SIZE  (16 * 1024)
 #define MAX_PROGRAM_SIZE (1024 * 1024)
+#define MAX_ARGS_LEN     128             /* the argument string */
+#define MAX_ARGV         16
 
 extern void enter_user_mode(uint32_t eip, uint32_t esp);   /* usermode.asm */
 
@@ -47,8 +49,18 @@ struct process {
     uint32_t entry;                              /* from the ELF header */
     char cwd[FAT_PATH_MAX];                      /* current directory */
     struct file *files[MAX_FILES];               /* fd 3.. = files[0..] */
+    int parent;                                  /* task id of whoever started it (0 = kernel shell) */
+    volatile int reading_stdin;                  /* blocked in read(0): Ctrl+C becomes a key */
+    char argline[FAT_PATH_MAX + MAX_ARGS_LEN];   /* "name arg1 arg2", split in process_start */
 };
 static struct process procs[MAX_PROCESSES];
+static volatile int foreground = -1;             /* task id of the process that owns the keyboard */
+
+static struct process *find(int task_id) {
+    for (int i = 0; i < MAX_PROCESSES; i++)
+        if (procs[i].used && procs[i].task_id == task_id) return &procs[i];
+    return 0;
+}
 
 /* Free a finished process. Only called once its task is DEAD and has been
  * switched away from, so its address space is not in use any more. */
@@ -72,8 +84,33 @@ static void process_start(void *arg) {
     me->page_dir = p->dir;                       /* the scheduler will keep loading it */
     paging_switch(p->dir);
 
-    /* _start never returns (it calls exit), so the stack starts empty */
-    enter_user_mode(p->entry, USER_STACK_TOP - 16);
+    /* Build main(argc, argv) on the user stack (we are in the process's
+     * address space now, so we can write it directly):
+     *   top:  the argument strings  |  argv[0..argc-1], NULL  |  argv, argc, return address
+     * _start is an ordinary C function: it finds argc at [esp+4], argv at [esp+8]. */
+    char *strings = (char *)(USER_STACK_TOP - sizeof p->argline);
+    memcpy(strings, p->argline, sizeof p->argline);
+    uint32_t *argv = (uint32_t *)strings - (MAX_ARGV + 1);
+    int argc = 0;
+    char *s = strings;
+    while (*s && argc < MAX_ARGV) {              /* split at spaces; "quoted words" stay whole */
+        while (*s == ' ') *s++ = '\0';
+        if (!*s) break;
+        if (*s == '"') {
+            argv[argc++] = (uint32_t)++s;
+            while (*s && *s != '"') s++;
+            if (*s) *s++ = '\0';
+            continue;
+        }
+        argv[argc++] = (uint32_t)s;
+        while (*s && *s != ' ') s++;
+    }
+    argv[argc] = 0;
+    uint32_t *sp = argv;
+    *--sp = (uint32_t)argv;
+    *--sp = (uint32_t)argc;
+    *--sp = 0;                                   /* _start never returns (it calls exit) */
+    enter_user_mode(p->entry, (uint32_t)sp);
 }
 
 static const char *last_error = "";
@@ -118,7 +155,8 @@ static const uint8_t *find_program(const char *name, const char *cwd, uint32_t *
     return (const uint8_t *)m->start;
 }
 
-int process_spawn(const char *name, const char *cwd, int detached) {
+int process_spawn(const char *name, const char *args, const char *cwd, int detached) {
+    if (strlen(name) >= FAT_PATH_MAX || strlen(args) >= MAX_ARGS_LEN) { last_error = "name or arguments too long"; return -1; }
     uint32_t size;
     int must_free;
     const uint8_t *image = find_program(name, cwd, &size, &must_free);
@@ -144,6 +182,8 @@ int process_spawn(const char *name, const char *cwd, int detached) {
     if (err != ELF_OK) { last_error = elf_strerror(err); reclaim(p); return -3; }
 
     memcpy(p->cwd, cwd, strlen(cwd) + 1);       /* the program starts where its parent is */
+    ksnprintf(p->argline, sizeof p->argline, "%s %s", name, args);
+    p->parent = task_current()->id;
     char task_name[TASK_NAME_LEN];
     const char *base = path_basename(name);
     int n = 0;
@@ -155,18 +195,57 @@ int process_spawn(const char *name, const char *cwd, int detached) {
     return p->task_id;
 }
 
+/* Wait for a process to end and free it; it owns the keyboard meanwhile
+ * (Ctrl+C stops it). Returns its exit code. If the WAITER is a process
+ * that gets killed, it gives up early and returns EXIT_KILLED; the child
+ * is then freed by process_reap when it ends. */
 int process_wait(int id) {
-    struct process *p = 0;
-    for (int i = 0; i < MAX_PROCESSES; i++) if (procs[i].used && procs[i].task_id == id) p = &procs[i];
+    struct process *p = find(id);
     if (!p) return EXIT_CRASHED;
 
-    while (!p->done) {
-        if (kbd_poll() == KEY_ESC && task_kill(id) == 0) p->exit_code = EXIT_KILLED;
-        task_sleep_ms(20);
-    }
+    int previous = foreground;
+    foreground = id;
+    struct task *me = task_current();
+    while (!p->done && !me->kill_pending) task_sleep_ms(20);
+    foreground = previous;
+    if (!p->done) return EXIT_KILLED;
     int code = p->exit_code;
     reclaim(p);
     return code;
+}
+
+/* Keyboard IRQ, Ctrl+C: stop the foreground process. If it is waiting for
+ * a key, it gets the key instead (a shell uses it to cancel the line). */
+static int ctrl_c(void) {
+    struct process *p = find(foreground);
+    if (!p || p->done) return 0;                 /* nobody: the key goes to the kernel shell */
+    if (p->reading_stdin) return 0;
+    task_kill(p->task_id);
+    return 1;
+}
+
+void process_init(void) {
+    kbd_set_ctrl_c_hook(ctrl_c);
+}
+
+/* Called on the way back to ring 3 (end of a system call or interrupt):
+ * this is where a killed process really dies - never in the middle of
+ * kernel work. Interrupts may be off here (interrupt gates). */
+void process_check_kill(struct registers *r) {
+    struct task *me = task_current();
+    if ((r->cs & 3) != 3 || !me || !me->kill_pending) return;
+    interrupts_enable();
+    process_exit(EXIT_KILLED);
+}
+
+int process_is_foreground(void) { return task_current()->id == foreground; }
+
+void process_set_reading(int on) { ((struct process *)task_current()->arg)->reading_stdin = on; }
+
+/* SYS_WAIT may only wait for your own foreground children */
+int process_is_child(int id) {
+    struct process *p = find(id);
+    return p && !p->detached && p->parent == task_current()->id;
 }
 
 /* Called by the idle task: free background processes that have ended.
@@ -174,8 +253,12 @@ int process_wait(int id) {
  * never races with process_spawn picking a slot. */
 void process_reap(void) {
     uint32_t flags = irq_save();
-    for (int i = 0; i < MAX_PROCESSES; i++)
-        if (procs[i].used && procs[i].done && procs[i].detached) reclaim(&procs[i]);
+    for (int i = 0; i < MAX_PROCESSES; i++) {
+        struct process *p = &procs[i];
+        /* background ones, and orphans: nobody will ever process_wait for them */
+        int orphan = p->parent != 0 && !task_alive(p->parent);
+        if (p->used && p->done && (p->detached || orphan)) reclaim(p);
+    }
     irq_restore(flags);
 }
 

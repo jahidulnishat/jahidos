@@ -47,6 +47,7 @@ static void read_line(char *line) {
     for (;;) {
         int c = kbd_getchar();
         if (c == '\n') { vga_putc('\n'); line[len] = '\0'; return; }
+        if (c == KEY_CTRL_C) { kprintf("^C\n"); line[0] = '\0'; return; }   /* cancel the line */
         if (c == '\b') {
             if (len > 0) { len--; line[len] = '\0'; vga_putc('\b'); }
         } else if (c == KEY_UP || c == KEY_DOWN) {

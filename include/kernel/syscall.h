@@ -23,7 +23,16 @@
 #define SYS_GETCWD  12    /* getcwd(buffer, size)                length          */
 #define SYS_STAT    13    /* stat(path, &dirinfo)                0               */
 #define SYS_SEEK    14    /* seek(fd, position)                  new position    */
-#define SYS_COUNT   15
+#define SYS_SPAWN   15    /* spawn(program, args, flags)         pid (task id)   */
+#define SYS_WAIT    16    /* wait(pid): a foreground child       its exit code   */
+#define SYS_COUNT   17
+
+/* spawn() flags */
+#define SPAWN_BACKGROUND 1   /* do not wait for it (like `prog &`); wait() is not allowed */
+
+/* Exit codes the kernel chooses */
+#define EXIT_CRASHED (-1)    /* killed by a CPU exception */
+#define EXIT_KILLED  (-2)    /* stopped with Ctrl+C or kill */
 
 /* Standard file descriptors; files get 3 and up */
 #define STDIN   0
@@ -60,6 +69,8 @@ struct dirinfo {
 #define EIO         (-13)
 #define EFBIG       (-14) /* file too big */
 #define ENAME       (-15) /* bad name or path too long */
+#define ENOEXEC     (-16) /* not a valid program (ELF) */
+#define EBUSY       (-17) /* no free process slot */
 
 #ifndef USER_CODE
 #include "arch/idt.h"
