@@ -7,6 +7,7 @@
 #include "kernel/multiboot.h"
 #include "kernel/version.h"
 #include "drivers/vga.h"
+#include "drivers/gfx.h"
 #include "drivers/serial.h"
 #include "arch/gdt.h"
 #include "arch/idt.h"
@@ -120,6 +121,8 @@ void kernel_main(uint32_t magic, uint32_t mbi_phys) {
     ok(msg);
     heap_init();
     ok("Kernel heap (kmalloc / kfree)");
+    gfx_font_init();                      /* copy the VGA font while we are in text mode */
+    if (gfx_available()) ok("Graphics adapter: Bochs/QEMU BGA (try 'gfx')");
     ksnprintf(msg, sizeof msg, "%d user programs loaded by GRUB (ELF modules)", modules_count());
     ok(msg);
     task_init();

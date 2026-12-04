@@ -16,6 +16,8 @@
 #include "kernel/process.h"
 #include "shell/fs_commands.h"
 #include "apps/synctest.h"
+#include "apps/gfxdemo.h"
+#include "drivers/pci.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -258,6 +260,16 @@ static void cmd_run(int argc, char **argv) {
     else                          kprintf("[%s exited with code %d]\n", argv[1], code);
 }
 
+static void cmd_gfx(int argc, char **argv) {
+    (void)argc; (void)argv;
+    gfxdemo_run();
+}
+
+static void cmd_lspci(int argc, char **argv) {
+    (void)argc; (void)argv;
+    pci_list();
+}
+
 static void cmd_synctest(int argc, char **argv) {
     (void)argc; (void)argv;
     synctest_run();
@@ -297,6 +309,8 @@ static const struct command commands[] = {
     { "kill",    "<id>",          "stop a task",                          cmd_kill    },
     { "synctest","",              "mutex and semaphore demo", cmd_synctest },
     { "snake",   "",              "play Snake (arrows/WASD)",  cmd_snake   },
+    { "gfx",     "",              "graphics mode demo (800x600)", cmd_gfx     },
+    { "lspci",   "",              "list the PCI devices",       cmd_lspci   },
     { "panic",   "[ud2|pf]",      "crash on purpose (panic)", cmd_panic },
     { "reboot",  "",              "restart the computer",                 cmd_reboot  },
 };

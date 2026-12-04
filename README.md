@@ -5,8 +5,8 @@ A small hobby operating system for 32-bit x86 PCs, written from scratch in C, wi
 It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard disk directly. It manages its
 own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
 User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
-reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, and a Snake game. It has no
-libc and no outside code: about 6,700 lines in total.
+reach the kernel only through system calls. There is a kernel shell, a user-space shell (`sh`) with its own programs, an 800x600 graphics mode, and a Snake game. It has no
+libc and no outside code: about 7,100 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -22,6 +22,8 @@ libc and no outside code: about 6,700 lines in total.
   - CMOS real-time clock
   - COM1 serial port for debug logs
   - IDE/ATA hard disk (PIO, LBA28)
+  - PCI bus scan (`lspci`)
+  - Bochs/QEMU graphics adapter: 800x600 in 32-bit color through a linear framebuffer, with shapes, the VGA font and a fixed-point Mandelbrot set (`gfx`), and a clean switch back to the text screen
 - **Memory**
   - reads the BIOS memory map from GRUB
   - bitmap allocator for 4 KB page frames
@@ -39,6 +41,10 @@ libc and no outside code: about 6,700 lines in total.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
 
 ## Screenshots
+
+| Graphics mode (`gfx`) | Demand paging (`run vmtest`) |
+|---|---|
+| ![gfx](docs/screenshots/phase18.png) | ![vmtest](docs/screenshots/phase17.png) |
 
 | Shell | Memory manager |
 |---|---|
@@ -77,6 +83,8 @@ libc and no outside code: about 6,700 lines in total.
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |
 | `snake` | play Snake |
+| `gfx` | switch to 800x600 graphics and draw a demo; any key goes back |
+| `lspci` | list the devices on the PCI bus |
 | `ls [dir]` / `df` | list a directory / disk and filesystem usage |
 | `cd [dir]` / `pwd` / `mkdir <dir>` | change, show, make directories (the prompt shows where you are) |
 | `cat <file>` | show a file. Names with spaces go in quotes: `cat "my notes.txt"` |
@@ -141,7 +149,8 @@ jahidos/
 ├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
 │                    sync.c (mutex, semaphore), syscall.c (int 0x80), process.c (processes),
 │                    file.c (open files), elf.c (ELF loader), modules.c
-├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk)
+├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk),
+│                    pci.c, gfx.c (graphics mode)
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
 ├── fs/              fat.c (FAT16: directories, long names), path.c (clean absolute paths)
 ├── lib/             string.c, kprintf.c
@@ -149,7 +158,7 @@ jahidos/
 ├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
 │                    sh.c (user shell), ls.c, cat.c, echo.c, mkdir.c, rm.c, guess.c, vmtest.c,
 │                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c, files.c, fstest.c
-├── apps/            snake.c, demos.c (demo tasks)
+├── apps/            snake.c, demos.c (demo tasks), synctest.c, gfxdemo.c
 ├── include/         one header per module, same folders as the sources
 ├── tools/           qemu_test.py (headless test driver)
 └── docs/screenshots/
@@ -186,7 +195,10 @@ jahidos/
 - [x] Phase 15: subdirectories, long file names, and file system calls for user programs
 - [x] Phase 16: keyboard input for user programs, Ctrl+C, `spawn`/`wait`, and a user-space shell
 - [x] Phase 17: higher-half kernel, demand paging, `sbrk` and `malloc`
-- [ ] VESA framebuffer graphics
+- [x] Phase 18: graphics mode with a linear framebuffer (Bochs/QEMU adapter found over PCI)
+- [ ] Networking (QEMU's e1000 card already shows up in `lspci`)
+- [ ] Graphics for user programs (map the framebuffer into a process), a mouse driver and windows
+- [ ] Multiple CPUs (SMP)
 
 ## Author
 

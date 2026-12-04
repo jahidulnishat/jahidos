@@ -36,13 +36,6 @@ static int present;
 static uint32_t sectors;
 static char model[41];
 
-static inline uint16_t inw(uint16_t port) {
-    uint16_t v; __asm__ volatile ("inw %1, %0" : "=a"(v) : "Nd"(port)); return v;
-}
-static inline void outw(uint16_t port, uint16_t v) {
-    __asm__ volatile ("outw %0, %1" : : "a"(v), "Nd"(port));
-}
-
 /* Reading the alternate status 4 times = the 400 ns the disk needs */
 static void delay400(void) { for (int i = 0; i < 4; i++) inb(ATA_CONTROL); }
 
