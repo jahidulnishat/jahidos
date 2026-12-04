@@ -3,13 +3,15 @@
 #   kernel:        every .c / .asm in the kernel folders -> build/jahidos.bin
 #   user programs: user/<name>.c + user/ulib.c -> build/programs/<name>.elf
 #   ISO:           build/iso/ (kernel + programs + generated grub.cfg) -> jahidos.iso
-# GRUB loads each program as a Multiboot module; the kernel's ELF loader runs it.
+#   disk:          disk.img, a 16 MB FAT16 hard disk with the programs and your files
+# The kernel loads programs from the disk (or, without a disk, from the
+# Multiboot modules GRUB loads) with its ELF loader.
 
 # Use a cross-compiler if you have one, otherwise host gcc in 32-bit mode.
 CC := $(shell command -v i686-elf-gcc 2>/dev/null || echo gcc)
 LD := $(shell command -v i686-elf-ld 2>/dev/null || echo ld)
 
-KERNEL_DIRS := boot arch kernel drivers mm lib shell apps
+KERNEL_DIRS := boot arch kernel drivers mm fs lib shell apps
 CFLAGS   := -m32 -std=gnu99 -ffreestanding -O2 -g -Wall -Wextra \
             -fno-pie -fno-stack-protector -fno-builtin -nostdlib \
             -fno-tree-loop-distribute-patterns \
@@ -32,9 +34,12 @@ DEPS     := $(OBJS:.o=.d) build/user/ulib.c.d $(patsubst %,build/user/%.c.d,$(PR
 
 KERNEL := build/jahidos.bin
 ISO    := jahidos.iso
+DISK   := disk.img
 QEMU   := qemu-system-i386 -m 128
+# the hard disk on IDE primary master; -boot d = boot from the CD, not the disk
+QEMU_DISK := -drive file=$(DISK),format=raw,if=ide,index=0 -boot d
 
-all: $(ISO)
+all: $(ISO) $(DISK)
 
 build/%.c.o: %.c
 	@mkdir -p $(dir $@)
@@ -67,16 +72,33 @@ $(ISO): $(KERNEL) $(ELFS)
 	@echo "  ISO   $@  (programs: $(PROGRAMS))"
 	@grub-mkrescue -o $@ build/iso 2>/dev/null
 
-run: $(ISO)
-	$(QEMU) -cdrom $< -serial stdio
+# The disk keeps your files between runs: it is only created when missing
+# (`make cleandisk` deletes it). Every build copies the newest programs onto it.
+$(DISK): $(ELFS)
+	@if [ ! -f $@ ]; then \
+	   echo "  DISK  $@: new 16 MB FAT16 disk"; \
+	   dd if=/dev/zero of=$@ bs=1M count=16 status=none; \
+	   mformat -i $@ -T 32768 -h 16 -s 32 -v JAHIDOS ::; \
+	   printf 'Welcome to JahidOS!\nThis file lives on a FAT16 hard disk.\nTry: ls, cat, write, rm, df, run hello\n' > build/readme.txt; \
+	   mcopy -i $@ build/readme.txt ::README.TXT; \
+	 fi
+	@for p in $(PROGRAMS); do mcopy -o -i $@ build/programs/$$p.elf ::$$(echo $$p | tr a-z A-Z).ELF; done
+	@touch $@
+	@echo "  DISK  $@: programs copied ($(PROGRAMS))"
 
-debug: $(ISO)
-	$(QEMU) -cdrom $< -s -S &
+run: all
+	$(QEMU) -cdrom $(ISO) $(QEMU_DISK) -serial stdio
+
+debug: all
+	$(QEMU) -cdrom $(ISO) $(QEMU_DISK) -s -S &
 	gdb $(KERNEL) -ex "target remote :1234"
 
 clean:
 	rm -rf build $(ISO)
 
-.PHONY: all run debug clean
+cleandisk:
+	rm -f $(DISK)
+
+.PHONY: all run debug clean cleandisk
 .SECONDARY:
 -include $(DEPS)

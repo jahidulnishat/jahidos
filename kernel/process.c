@@ -8,7 +8,8 @@
  * Another process uses the same virtual addresses but gets different
  * physical frames: processes cannot see each other's memory.
  *
- * Programs are ELF files that GRUB loaded as modules (see modules.c).
+ * Programs are ELF files: first we look for <name>.elf on the FAT16 disk,
+ * then among the files GRUB loaded as modules (see modules.c).
  */
 #include "kernel/process.h"
 #include "kernel/task.h"
@@ -19,11 +20,14 @@
 #include "mm/pmm.h"
 #include "kernel/modules.h"
 #include "kernel/elf.h"
+#include "fs/fat.h"
+#include "mm/heap.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
 
 #define MAX_PROCESSES    8
 #define USER_STACK_SIZE  (16 * 1024)
+#define MAX_PROGRAM_SIZE (1024 * 1024)
 
 extern void enter_user_mode(uint32_t eip, uint32_t esp);   /* usermode.asm */
 
@@ -60,32 +64,66 @@ static void process_start(void *arg) {
     enter_user_mode(p->entry, USER_STACK_TOP - 16);
 }
 
-static int last_elf_error;
-const char *process_last_error(void) { return elf_strerror(last_elf_error); }
+static const char *last_error = "";
+const char *process_last_error(void) { return last_error; }
+
+/* Find the program: "hello" -> hello.elf on the disk, else the module "hello".
+ * Returns a buffer with the file (kmalloc'ed if *must_free) or NULL. */
+static const uint8_t *find_program(const char *name, uint32_t *size, int *must_free) {
+    char file[16];
+    int has_dot = 0;
+    for (const char *c = name; *c; c++) if (*c == '.') has_dot = 1;
+    ksnprintf(file, sizeof file, has_dot ? "%s" : "%s.elf", name);
+
+    struct fat_file info;
+    if (fat_stat(file, &info) == FS_OK && !info.is_dir) {
+        if (info.size > MAX_PROGRAM_SIZE) { last_error = "program too big"; return 0; }
+        uint8_t *buf = kmalloc(info.size ? info.size : 1);
+        if (!buf) { last_error = "out of memory"; return 0; }
+        int n = fat_read(file, buf, info.size);
+        if (n < 0) { kfree(buf); last_error = fat_strerror(n); return 0; }
+        *size = (uint32_t)n;
+        *must_free = 1;
+        return buf;
+    }
+    const struct module *m = modules_find(name);
+    if (!m) { last_error = "no such program"; return 0; }
+    *size = m->size;
+    *must_free = 0;
+    return (const uint8_t *)m->start;
+}
 
 int process_spawn(const char *name, int detached) {
-    const struct module *m = modules_find(name);
-    if (!m) return -1;
+    uint32_t size;
+    int must_free;
+    const uint8_t *image = find_program(name, &size, &must_free);
+    if (!image) return -1;
 
     struct process *p = 0;
     uint32_t irq = irq_save();
     for (int i = 0; i < MAX_PROCESSES; i++) if (!procs[i].used) { p = &procs[i]; break; }
     if (p) { memset(p, 0, sizeof *p); p->used = 1; }   /* claim the slot */
     irq_restore(irq);
-    if (!p) return -2;
+    if (!p) { if (must_free) kfree((void *)image); return -2; }
 
     p->dir = paging_new_directory();
-    if (!p->dir) { p->used = 0; return -2; }
+    if (!p->dir) { p->used = 0; if (must_free) kfree((void *)image); return -2; }
     if (!paging_alloc_user(p->dir, USER_STACK_TOP - USER_STACK_SIZE, USER_STACK_SIZE,
                            PAGE_USER | PAGE_WRITE)) {
         reclaim(p);
+        if (must_free) kfree((void *)image);
         return -2;
     }
-    last_elf_error = elf_load(p->dir, (const uint8_t *)m->start, m->size, &p->entry);
-    if (last_elf_error != ELF_OK) { reclaim(p); return -3; }
+    int err = elf_load(p->dir, image, size, &p->entry);
+    if (must_free) kfree((void *)image);
+    if (err != ELF_OK) { last_error = elf_strerror(err); reclaim(p); return -3; }
 
+    char task_name[TASK_NAME_LEN];
+    int n = 0;
+    while (name[n] && name[n] != '.' && n < TASK_NAME_LEN - 1) { task_name[n] = name[n]; n++; }
+    task_name[n] = '\0';
     p->detached = detached;
-    p->task_id = task_create(m->name, process_start, p, on_exit);
+    p->task_id = task_create(task_name, process_start, p, on_exit);
     if (p->task_id < 0) { reclaim(p); return -2; }
     return p->task_id;
 }
@@ -114,8 +152,23 @@ void process_reap(void) {
     irq_restore(flags);
 }
 
+static void list_elf(const struct fat_file *f, void *ctx) {
+    (void)ctx;
+    int len = (int)strlen(f->name);
+    if (len < 5 || strcmp(f->name + len - 4, ".elf") != 0) return;
+    char name[13];
+    memcpy(name, f->name, len - 4);
+    name[len - 4] = '\0';
+    vga_set_fg(YELLOW);
+    kprintf("  %-8s", name);
+    vga_set_fg(LIGHT_GREY);
+    kprintf("%6u bytes  (%s on the disk)\n", f->size, f->name);
+}
+
 void process_list(void) {
-    kprintf("User programs (ELF files loaded by GRUB; add & to run in the background):\n");
+    kprintf("User programs (add & to run in the background):\n");
+    if (fat_mounted()) { fat_list(list_elf, 0); return; }
+    kprintf("No disk - built-in programs loaded by GRUB:\n");
     for (int i = 0; i < modules_count(); i++) {
         const struct module *m = modules_get(i);
         vga_set_fg(YELLOW);

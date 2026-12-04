@@ -2,10 +2,11 @@
 
 A small hobby operating system for 32-bit x86 PCs, written from scratch in C, with a little NASM assembly.
 
-It boots with GRUB, drives the screen, keyboard, timer and clock directly, manages its own memory with
-paging switched on, runs several kernel threads at once with a preemptive scheduler, runs user programs in ring 3 behind
-system calls, and gives you a shell with a handful of commands and a Snake game. It has no libc and
-no outside code: about 3,300 lines in total.
+It boots with GRUB and drives the screen, keyboard, timer, clock and an IDE hard disk directly. It manages its
+own memory with paging switched on, and runs several kernel threads at once with a preemptive scheduler.
+User programs are separate ELF files on a FAT16 disk. Each one runs in ring 3 in its own address space and can
+reach the kernel only through system calls. There is a shell with file commands and a Snake game. It has no
+libc and no outside code: about 4,500 lines in total.
 
 ![JahidOS booting](docs/screenshots/boot.png)
 
@@ -20,13 +21,17 @@ no outside code: about 3,300 lines in total.
   - PS/2 keyboard (scancode set 1, Shift, Caps Lock, arrow keys, ring buffer)
   - CMOS real-time clock
   - COM1 serial port for debug logs
+  - IDE/ATA hard disk (PIO, LBA28)
 - **Memory**
   - reads the BIOS memory map from GRUB
   - bitmap allocator for 4 KB page frames
   - `kmalloc` / `kfree` heap: first fit, merges free neighbours, grows when it runs out
-  - paging with an identity map. Page 0 is left unmapped, so a NULL pointer causes a page fault.
+  - paging: the kernel is identity-mapped and shared by every address space, and page 0 is left unmapped, so a NULL pointer causes a page fault
+  - **a separate address space for each process** (1–3 GB is private), so processes cannot see each other's memory
 - **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, and stack overflow detection.
 - **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls (`exit`, `write`, `sleep`, `getpid`, `uptime`). The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running.
+- **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
+- **FAT16 filesystem**: reads and writes files in the root directory of the disk (`ls`, `cat`, `write`, `cp`, `rm`, `df`), and `run` loads programs from it. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
 - **Shell**: `jahidos>` prompt with Backspace editing, Up/Down history, and a command table
 - **Snake**: steer with the arrow keys or WASD. Shows score and best score, speeds up as you eat, has pause and a game over screen.
 - **Own small libc**: `memset`, `memcpy`, `strlen`, `strcmp`, `itoa`, and a `kprintf` with `%d %u %x %s %c %p`, widths and zero padding
@@ -40,6 +45,10 @@ no outside code: about 3,300 lines in total.
 | Snake | Game over |
 |---|---|
 | ![Snake](docs/screenshots/phase7.png) | ![Game over](docs/screenshots/snake-gameover.png) |
+
+| Files on the FAT16 disk | Process isolation |
+|---|---|
+| ![Filesystem](docs/screenshots/phase13.png) | ![secret](docs/screenshots/phase12.png) |
 
 | User mode (`run hello`, `run evil`) | |
 |---|---|
@@ -66,7 +75,11 @@ no outside code: about 3,300 lines in total.
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |
 | `snake` | play Snake |
-| `run <program>` | run a user program in ring 3: `hello`, `count`, `busy`, `evil`, `hack` (Esc stops it) |
+| `ls` / `df` | list the files on the disk / disk and filesystem usage |
+| `cat <file>` | show a file |
+| `write <file> <text>` | create or replace a file with the text |
+| `cp <from> <to>` / `rm <file>` | copy / delete a file |
+| `run <program> [&]` | load `<program>.elf` from the disk and run it in ring 3. `&` runs it in the background, and Esc stops a foreground program. Programs: `hello`, `count`, `busy`, `secret`, `evil`, `hack` |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
 | `kill <id>` | stop a task |
@@ -88,14 +101,16 @@ Build and run:
 ```bash
 git clone https://github.com/jahidulnishat/jahidos.git
 cd jahidos
-make            # builds build/jahidos.bin and jahidos.iso
-make run        # boots it in QEMU; the serial debug log appears in your terminal
+make            # builds the kernel, the user programs (ELF), jahidos.iso and disk.img
+make run        # boots it in QEMU with the hard disk; the serial log appears in your terminal
 ```
 
 Other targets:
 
 ```bash
 make debug                               # QEMU paused + gdb attached on :1234
+make cleandisk                           # delete disk.img (your files!); the next make creates a new one
+mdir -i disk.img ::                      # look at the JahidOS disk from Linux (mtools)
 make clean && make run TEST=DIVZERO      # kernel that crashes on purpose (also TEST=UD2)
 addr2line -e build/jahidos.bin 0x00102FC9   # turn a crash EIP into file:line
 ```
@@ -105,6 +120,9 @@ Headless test (no window). It types commands with QEMU's `sendkey`, saves screen
 ```bash
 python3 tools/qemu_test.py jahidos.iso /tmp/out wait:3 'type:help\n' wait:1 text:help shot:help
 ```
+
+`disk.img` is only created when it is missing, so the files you write in JahidOS survive rebuilds. Every
+`make` copies the newest programs onto it. The test tool attaches it as a snapshot, so tests never change it.
 
 The Makefile uses the host `gcc -m32`. If an `i686-elf-gcc` cross compiler is on your `PATH`, it uses that instead.
 
@@ -116,15 +134,16 @@ jahidos/
 ├── arch/i386/       gdt.c, idt.c, isr.c, pic.c, irq.c, paging.c, reboot.c
 │                    tss.c, gdt_flush.asm, isr_stubs.asm, irq_stubs.asm, switch.asm, usermode.asm
 ├── kernel/          kernel.c (kernel_main: start everything in order), panic.c, task.c (scheduler),
-│                    syscall.c (int 0x80), process.c (user programs)
-├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c
+│                    syscall.c (int 0x80), process.c (processes), elf.c (ELF loader), modules.c
+├── drivers/         vga.c, serial.c, timer.c, keyboard.c, rtc.c, ata.c (hard disk)
 ├── mm/              pmm.c (page frames), heap.c (kmalloc/kfree)
+├── fs/              fat.c (FAT16)
 ├── lib/             string.c, kprintf.c
-├── shell/           shell.c (line editing, history, parser), commands.c (command table)
-├── user/            ring-3 programs: ulib.c (system call wrappers), hello.c, count.c, busy.c, evil.c, hack.c
+├── shell/           shell.c (line editing, history, parser), commands.c (command table), fs_commands.c
+├── user/            user programs, each its own ELF: ulib.c (_start, system calls), user.ld,
+│                    hello.c, count.c, busy.c, secret.c, evil.c, hack.c
 ├── apps/            snake.c, demos.c (demo tasks)
 ├── include/         one header per module, same folders as the sources
-├── iso/boot/grub/   grub.cfg
 ├── tools/           qemu_test.py (headless test driver)
 └── docs/screenshots/
 ```
@@ -134,10 +153,12 @@ jahidos/
 1. **Boot.** GRUB finds the Multiboot header in `boot/boot.asm` and loads the kernel at 1 MB. It then jumps to `_start`, which sets up a 16 KB stack and calls `kernel_main()`.
 2. **Segments and interrupts.** `gdt.c` installs a flat 4 GB code and data segment. `idt.c` fills the interrupt table. Exceptions 0–31 go to `isr.c`, which shows the panic screen. The PIC is remapped so that hardware IRQs 0–15 arrive as interrupts 32–47, and `irq.c` passes each one to the driver that registered for it, then sends the End Of Interrupt (EOI).
 3. **Timer and keyboard.** The PIT raises IRQ 0 100 times a second. That counter drives uptime, `timer_sleep_ms()` and the speed of Snake. The keyboard raises IRQ 1 for every press and release. The driver turns scancodes into characters and stores them in a ring buffer, which `kbd_getchar()` and `kbd_poll()` read from.
-4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` then identity-maps all RAM (virtual address = physical address) and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
+4. **Memory.** `pmm.c` builds a bitmap with one bit per 4 KB frame from GRUB's memory map. The first 1 MB and the kernel image are marked as used. `paging.c` identity-maps the first 1 GB (virtual address = physical address) for the kernel and leaves page 0 unmapped. Finally `heap.c` takes frames from the PMM and splits them into `kmalloc` blocks.
 5. **Tasks.** Every task has its own stack. `switch_context` (a few lines of assembly) saves the registers of the old task on its stack, switches the stack pointer, and pops the new task's registers. The timer calls the scheduler every tick. After 2 ticks it switches to the next ready task in the list (round robin). Tasks that sleep or wait for a key are skipped until they are woken. When nobody can run, the idle task halts the CPU.
-6. **User mode.** The programs in `user/` are linked into their own `.user` section. Only those pages, plus a 16 KB stack per process, have the page-table USER bit. To start a program, `usermode.asm` builds the stack frame that `iret` expects and "returns" into ring 3. A program reaches the kernel through `int 0x80`. The kernel checks every pointer it receives, then does the work. Any interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process.
-7. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table.
+6. **Processes.** A process gets its own page directory. The kernel half (0–1 GB) points to the same shared kernel page tables, and the user half (1–3 GB) is private. The scheduler loads the process's directory into CR3 when it switches to it. As a result, `secret` can run three times at once with the same variable address, and each copy still keeps its own value.
+7. **Programs.** `run hello` reads `hello.elf` from the FAT16 disk (`ata.c` reads sectors, and `fat.c` follows the file's cluster chain). It then hands the file to `elf.c`, which maps and fills the program's segments. Without a disk, the same ELF files come from GRUB, which loads them as Multiboot modules. `usermode.asm` builds the stack frame `iret` expects and "returns" into ring 3 at the ELF entry point.
+8. **System calls.** A program reaches the kernel only through `int 0x80`. The kernel checks every pointer it receives against the process's page tables before using it. An interrupt that arrives in ring 3 switches to the task's kernel stack, which the scheduler records in the TSS. A fault in ring 3 kills only that process.
+9. **Shell.** `shell.c` reads a line with editing and history and splits it into `argv`. It then looks the command up in the table in `commands.c`. To add a command, write one function and add one line to the table. To add a user program, drop `user/<name>.c` with a `main()` into the folder: the Makefile builds it and copies it onto the disk.
 
 ## Roadmap
 
@@ -151,8 +172,11 @@ jahidos/
 - [x] Phase 8: RTC clock, paging
 - [x] Phase 9: preemptive multitasking (kernel threads, round-robin scheduler)
 - [x] Phase 10: user mode (ring 3), system calls, process isolation from the kernel
-- [ ] A page directory per process, so processes are isolated from each other too
-- [ ] Load programs from files (ELF loader) instead of linking them into the kernel
+- [x] Phase 11: a page directory per process, so processes are isolated from each other too
+- [x] Phase 12: ELF loader, so user programs are separate executables
+- [x] Phase 13: ATA disk driver and a FAT16 filesystem, with programs loaded from the disk
+- [ ] Subdirectories and long file names; file system calls (`open`/`read`/`write`) for user programs
+- [ ] Keyboard input for user programs, and a user-space shell
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
 - [ ] Mutexes / semaphores, and a task-safe screen so background tasks can print
 - [ ] User mode (ring 3) and system calls

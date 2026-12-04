@@ -20,6 +20,8 @@
 #include "arch/tss.h"
 #include "kernel/task.h"
 #include "kernel/modules.h"
+#include "drivers/ata.h"
+#include "fs/fat.h"
 
 /* Print a status line on screen AND in the serial log */
 static void ok(const char *msg) {
@@ -119,6 +121,20 @@ void kernel_main(uint32_t magic, struct multiboot_info *mbi) {
     ok(msg);
     task_init();
     ok("Multitasking: round-robin scheduler (shell + idle task)");
+
+    if (ata_init() == 0) {
+        ksnprintf(msg, sizeof msg, "ATA disk: %s, %u MB", ata_model(), ata_sectors() / 2048);
+        ok(msg);
+        int err = fat_mount();
+        if (err == FS_OK) {
+            ksnprintf(msg, sizeof msg, "FAT16 filesystem '%s' mounted", fat_label());
+            ok(msg);
+        } else {
+            fail("No FAT16 filesystem on the disk");
+        }
+    } else {
+        fail("No hard disk (files disabled; run with: make run)");
+    }
 
     run_crash_test();
 

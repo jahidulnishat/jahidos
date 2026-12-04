@@ -12,8 +12,9 @@ Author: Md Jahidul Kamal Islam (GitHub: jahidulnishat).
 ## Commands
 | Command | What it does |
 |---|---|
-| `make` | build `build/jahidos.bin`, `build/programs/*.elf` and `jahidos.iso` |
-| `make run` | boot in QEMU, serial log printed to the terminal |
+| `make` | build `build/jahidos.bin`, `build/programs/*.elf`, `jahidos.iso` and `disk.img` (created only if missing) |
+| `make run` | boot in QEMU with disk.img on IDE primary master (`-boot d`), serial log in the terminal |
+| `make cleandisk` | delete disk.img (user files!) |
 | `make debug` | boot paused, attach gdb on :1234 |
 | `make clean` | remove build outputs |
 | `make clean && make run TEST=DIVZERO` (or `TEST=UD2`) | deliberate crash, must show the red panic screen |
@@ -31,10 +32,11 @@ arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stu
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler),
                syscall.c (int 0x80), process.c (user programs), elf.c (ELF loader),
                modules.c (GRUB modules)
-drivers/       vga.c serial.c timer.c keyboard.c rtc.c
+drivers/       vga.c serial.c timer.c keyboard.c rtc.c ata.c (IDE disk, PIO)
+fs/            fat.c (FAT16, root directory only)
 mm/            pmm.c (page frames) heap.c (kmalloc/kfree)
 lib/           string.c kprintf.c
-shell/         shell.c (line editing, history, parser) commands.c (command table)
+shell/         shell.c (line editing, history, parser) commands.c (command table) fs_commands.c (ls cat write cp rm df)
 user/          ring-3 programs, each its own ELF: ulib.c (_start, syscalls, print) + hello.c count.c busy.c
                secret.c evil.c hack.c; user.ld links them at 0x40000000
 apps/          snake.c (Snake game, `snake` command), demos.c (demo tasks for `spawn`)
@@ -86,6 +88,12 @@ docs/screenshots/  PNGs for the README
   The Makefile puts them in the ISO and writes a `module` line per program into the generated grub.cfg.
   To add a program: just create `user/<name>.c` with `main` - nothing else to register.
   User code may ONLY use ulib (check: `nm -u build/programs/*.elf` prints nothing).
+- Disk (Phase 13): `disk.img` = 16 MB FAT16 made with mtools (`mformat`, `mcopy`); kept between builds,
+  programs re-copied as `NAME.ELF`. `fat.c` keeps the whole FAT + root dir in RAM, writes back dirty FAT
+  sectors to both copies. 8.3 names only, no subdirectories. Times come from the RTC (UTC). The FS and ATA
+  driver are NOT task-safe: only the shell (task 0) may use them. `run x` tries `x.elf` on disk, then module `x`.
+- Verify FS writes from Linux: `mdir -i disk.img ::`, `mtype -i disk.img ::NOTES.TXT`.
+  `tools/qemu_test.py` attaches ./disk.img with `snapshot=on`; `DISK=copy.img` keeps changes.
 - `kernel/modules.c` saves GRUB's modules and `pmm_reserve`s them; must run right after `pmm_init`.
 - `kernel/elf.c` validates every header field (untrusted input), maps PT_LOAD segments into the process's
   directory (code read-only, data RW), copies through the identity map; .bss pages come pre-zeroed.
@@ -118,5 +126,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 10 — user mode: TSS, ring-3 processes, `int 0x80` system calls, `run <program>`, faults kill only the process (v0.10)
 - [x] Phase 11 — process isolation: page directory per process, private user space 1-3 GB, `run x &` (v0.11)
 - [x] Phase 12 — ELF loader: programs are separate ELF files, loaded by GRUB as modules (v0.12)
+- [x] Phase 13 — ATA PIO disk driver, FAT16 read/write, ls/cat/write/cp/rm/df, `run` loads from disk (v0.13)
 
-Current version: **v0.12**
+Current version: **v0.13**

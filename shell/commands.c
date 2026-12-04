@@ -14,6 +14,7 @@
 #include "kernel/task.h"
 #include "apps/demos.h"
 #include "kernel/process.h"
+#include "shell/fs_commands.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -232,7 +233,7 @@ static void cmd_run(int argc, char **argv) {
     int background = argc == 3 && strcmp(argv[2], "&") == 0;
     if (argc != 2 && !background) { kprintf("Usage: run <program> [&]\n"); process_list(); return; }
     int id = process_spawn(argv[1], background);
-    if (id == -1) { kprintf("No program called '%s'.\n", argv[1]); process_list(); return; }
+    if (id == -1) { kprintf("Cannot run '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id == -3) { kprintf("Cannot load '%s': %s.\n", argv[1], process_last_error()); return; }
     if (id < 0)   { kprintf("Cannot start '%s': no free process slot or memory.\n", argv[1]); return; }
     if (background) { kprintf("[%d] %s started in the background\n", id, argv[1]); return; }
@@ -263,6 +264,12 @@ static const struct command commands[] = {
     { "about",  "",          "about JahidOS",                        cmd_about  },
     { "snake",  "",          "play Snake (arrows / WASD, Q quits)",  cmd_snake  },
     { "time",   "",          "date and time from the CMOS clock",    cmd_time   },
+    { "ls",     "",          "list files on the disk",               cmd_ls     },
+    { "cat",    "<file>",    "show a file",                          cmd_cat    },
+    { "write",  "<f> <text>","write text into a file",               cmd_write  },
+    { "cp",     "<from> <to>","copy a file",                         cmd_cp     },
+    { "rm",     "<file>",    "delete a file",                        cmd_rm     },
+    { "df",     "",          "disk and filesystem usage",            cmd_df     },
     { "run",    "<prog> [&]","run a user program in ring 3 (no args: list)", cmd_run },
     { "ps",     "",          "list running tasks",                   cmd_ps     },
     { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
@@ -278,8 +285,7 @@ const struct command *command_find(const char *name) {
     return 0;
 }
 
-void commands_print_help(void) {
-    kprintf("Available commands:\n");
+void commands_print_help(void) {          /* no header line: all commands fit on one screen */
     for (int i = 0; i < COMMAND_COUNT; i++) {
         vga_set_fg(YELLOW);
         kprintf("  %-8s", commands[i].name);

@@ -6,7 +6,9 @@ steps:  wait:<sec>  type:<text>  key:<qemu-key>  shot:<name>  text:<name>  mon:<
   text:  dumps VGA text memory to OUTDIR/<name>.txt and prints it
   shot:  saves a screenshot as OUTDIR/<name>.png
 example: python3 tools/qemu_test.py jahidos.iso /tmp/t wait:3 type:help\\n wait:1 shot:help
-The serial log is printed at the end."""
+The serial log is printed at the end.
+If ./disk.img exists it is attached as a snapshot (the test cannot change it);
+set DISK=path to attach a disk image whose changes are kept."""
 import os, socket, subprocess, sys, time, zlib, struct
 
 iso, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
@@ -16,7 +18,13 @@ serial = os.path.join(out, "serial.log")
 for p in (sock, serial):
     if os.path.exists(p): os.remove(p)
 
-q = subprocess.Popen(["qemu-system-i386", "-cdrom", iso, "-display", "none",
+# Hard disk: $DISK (changes are kept), else ./disk.img as a throw-away snapshot
+disk = []
+if os.environ.get("DISK"):
+    disk = ["-drive", "file=%s,format=raw,if=ide,index=0" % os.path.abspath(os.environ["DISK"]), "-boot", "d"]
+elif os.path.exists("disk.img"):
+    disk = ["-drive", "file=%s,format=raw,if=ide,index=0,snapshot=on" % os.path.abspath("disk.img"), "-boot", "d"]
+q = subprocess.Popen(["qemu-system-i386", "-cdrom", iso, "-display", "none"] + disk + [
                       "-serial", "file:" + serial, "-no-reboot", "-m", "128",
                       "-monitor", "unix:mon.sock,server,nowait"] + os.environ.get("QEXTRA", "").split(), cwd=out)
 for _ in range(50):
