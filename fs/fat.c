@@ -11,12 +11,16 @@
  * We keep the whole FAT and the root directory in memory and write back
  * only the sectors that changed (to both FAT copies). The disk image is
  * made with mtools on Linux, so `mdir -i disk.img` shows our files too.
+ *
+ * One mutex (fs_lock) guards all of it: the in-memory FAT and directory,
+ * and the ATA driver below. Every public function takes it.
  */
 #include "fs/fat.h"
 #include "drivers/ata.h"
 #include "drivers/rtc.h"
 #include "mm/heap.h"
 #include "lib/string.h"
+#include "kernel/sync.h"
 
 #define ATTR_READONLY 0x01
 #define ATTR_VOLUME   0x08
@@ -207,7 +211,7 @@ int fat_mount(void) {
 int fat_mounted(void) { return mounted; }
 const char *fat_label(void) { return label; }
 
-void fat_list(void (*fn)(const struct fat_file *f, void *ctx), void *ctx) {
+static void do_list(void (*fn)(const struct fat_file *f, void *ctx), void *ctx) {
     if (!mounted) return;
     struct fat_file f;
     for (uint32_t i = 0; i < root_entries; i++) {
@@ -218,7 +222,7 @@ void fat_list(void (*fn)(const struct fat_file *f, void *ctx), void *ctx) {
     }
 }
 
-int fat_stat(const char *name, struct fat_file *out) {
+static int do_stat(const char *name, struct fat_file *out) {
     char n83[11];
     if (!mounted) return FS_NOT_MOUNTED;
     if (!to_83(name, n83)) return FS_BAD_NAME;
@@ -228,7 +232,7 @@ int fat_stat(const char *name, struct fat_file *out) {
     return FS_OK;
 }
 
-int fat_read(const char *name, void *buf, uint32_t max) {
+static int do_read(const char *name, void *buf, uint32_t max) {
     char n83[11];
     if (!mounted) return FS_NOT_MOUNTED;
     if (!to_83(name, n83)) return FS_BAD_NAME;
@@ -254,7 +258,7 @@ int fat_read(const char *name, void *buf, uint32_t max) {
     return (int)done;
 }
 
-int fat_write(const char *name, const void *data, uint32_t len) {
+static int do_write(const char *name, const void *data, uint32_t len) {
     char n83[11];
     if (!mounted) return FS_NOT_MOUNTED;
     if (!to_83(name, n83)) return FS_BAD_NAME;
@@ -310,7 +314,7 @@ int fat_write(const char *name, const void *data, uint32_t len) {
     return flush();
 }
 
-int fat_delete(const char *name) {
+static int do_delete(const char *name) {
     char n83[11];
     if (!mounted) return FS_NOT_MOUNTED;
     if (!to_83(name, n83)) return FS_BAD_NAME;
@@ -321,11 +325,34 @@ int fat_delete(const char *name) {
     return flush();
 }
 
-void fat_usage(uint32_t *total_bytes, uint32_t *free_bytes) {
+static void do_usage(uint32_t *total_bytes, uint32_t *free_bytes) {
     uint32_t free = 0;
     for (uint32_t c = 2; mounted && c < clusters + 2; c++) if (fat[c] == 0) free++;
     *total_bytes = mounted ? clusters * cluster_bytes : 0;
     *free_bytes  = free * cluster_bytes;
+}
+
+/* ---------------- public functions: each one holds the FS lock ---------------- */
+
+static struct mutex fs_lock = MUTEX_INIT("fs");
+
+void fat_list(void (*fn)(const struct fat_file *f, void *ctx), void *ctx) {
+    mutex_lock(&fs_lock); do_list(fn, ctx); mutex_unlock(&fs_lock);
+}
+int fat_stat(const char *name, struct fat_file *out) {
+    mutex_lock(&fs_lock); int r = do_stat(name, out); mutex_unlock(&fs_lock); return r;
+}
+int fat_read(const char *name, void *buf, uint32_t max) {
+    mutex_lock(&fs_lock); int r = do_read(name, buf, max); mutex_unlock(&fs_lock); return r;
+}
+int fat_write(const char *name, const void *data, uint32_t len) {
+    mutex_lock(&fs_lock); int r = do_write(name, data, len); mutex_unlock(&fs_lock); return r;
+}
+int fat_delete(const char *name) {
+    mutex_lock(&fs_lock); int r = do_delete(name); mutex_unlock(&fs_lock); return r;
+}
+void fat_usage(uint32_t *total_bytes, uint32_t *free_bytes) {
+    mutex_lock(&fs_lock); do_usage(total_bytes, free_bytes); mutex_unlock(&fs_lock);
 }
 
 const char *fat_strerror(int err) {

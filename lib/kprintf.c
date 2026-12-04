@@ -7,6 +7,8 @@
 #include "lib/string.h"
 #include "drivers/vga.h"
 #include "drivers/serial.h"
+#include "kernel/sync.h"
+#include "kernel/task.h"
 
 /* Print s, padded to `width` with `pad` (on the left, or right if left_align) */
 static int emit(putc_fn out, void *ctx, const char *s, int width, char pad, int left_align) {
@@ -81,10 +83,22 @@ static void buf_out(char c, void *ctx) {
     b->pos++;
 }
 
+/* The console lock: one kprintf (or one SYS_WRITE) is printed as a whole,
+ * never mixed with text from another task. Skipped before multitasking
+ * starts and during a panic (nothing may block then). */
+static struct mutex console = MUTEX_INIT("console");
+static int panicking;
+
+void console_lock(void)   { if (!panicking && task_current()) mutex_lock(&console); }
+void console_unlock(void) { if (!panicking && task_current()) mutex_unlock(&console); }
+void console_panic(void)  { panicking = 1; }
+
 int kprintf(const char *fmt, ...) {
+    console_lock();
     va_list ap; va_start(ap, fmt);
     int n = kvformat(vga_out, 0, fmt, ap);
     va_end(ap);
+    console_unlock();
     return n;
 }
 

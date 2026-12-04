@@ -28,7 +28,7 @@ libc and no outside code: about 4,500 lines in total.
   - `kmalloc` / `kfree` heap: first fit, merges free neighbours, grows when it runs out
   - paging: the kernel is identity-mapped and shared by every address space, and page 0 is left unmapped, so a NULL pointer causes a page fault
   - **a separate address space for each process** (1–3 GB is private), so processes cannot see each other's memory
-- **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, and stack overflow detection.
+- **Multitasking**: preemptive round-robin scheduler on the timer. Kernel threads with their own stacks, sleep, blocking waits (the shell uses no CPU while it waits for a key), an idle task, stack overflow detection, and mutexes and semaphores (the screen and the disk are protected by locks).
 - **User mode**: programs run in ring 3 with their own stacks and can reach the kernel only through `int 0x80` system calls (`exit`, `write`, `sleep`, `getpid`, `uptime`). The kernel checks every pointer they pass. Kernel memory and privileged instructions are off limits: a program that touches them is killed, and the OS keeps running.
 - **ELF loader**: every user program is its own ELF executable, linked at `0x40000000`. The loader checks every header field and copies each segment into the process's address space. Code pages are read-only and `.bss` is zeroed.
 - **FAT16 filesystem**: reads and writes files in the root directory of the disk (`ls`, `cat`, `write`, `cp`, `rm`, `df`), and `run` loads programs from it. The disk image is a normal FAT16 image, so Linux `mtools` can read the files JahidOS writes, and the other way round.
@@ -82,6 +82,7 @@ libc and no outside code: about 4,500 lines in total.
 | `run <program> [&]` | load `<program>.elf` from the disk and run it in ring 3. `&` runs it in the background, and Esc stops a foreground program. Programs: `hello`, `count`, `busy`, `secret`, `evil`, `hack` |
 | `ps` | list tasks with ring, state and CPU usage |
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
+| `synctest` | a race condition without a lock, the same with a mutex, and a producer/consumer with semaphores |
 | `kill <id>` | stop a task |
 | `about` | about JahidOS |
 | `panic [ud2\|pf]` | crash on purpose: divide by zero, invalid opcode, or NULL page fault |
@@ -175,12 +176,10 @@ jahidos/
 - [x] Phase 11: a page directory per process, so processes are isolated from each other too
 - [x] Phase 12: ELF loader, so user programs are separate executables
 - [x] Phase 13: ATA disk driver and a FAT16 filesystem, with programs loaded from the disk
+- [x] Phase 14: mutexes and semaphores; the screen and the filesystem are task-safe
 - [ ] Subdirectories and long file names; file system calls (`open`/`read`/`write`) for user programs
 - [ ] Keyboard input for user programs, and a user-space shell
 - [ ] Higher-half kernel and a virtual memory manager (map and unmap pages on demand)
-- [ ] Mutexes / semaphores, and a task-safe screen so background tasks can print
-- [ ] User mode (ring 3) and system calls
-- [ ] A simple filesystem (initrd or FAT12) and an ATA disk driver
 - [ ] VESA framebuffer graphics
 
 ## Author

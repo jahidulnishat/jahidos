@@ -190,7 +190,24 @@ void task_block(void) {
 }
 
 void task_unblock(struct task *t) {
-    if (t && t->state == TASK_BLOCKED) t->state = TASK_READY;
+    if (t && t->state == TASK_BLOCKED) { t->state = TASK_READY; t->wait_chan = 0; }
+}
+
+void task_wait_on(const void *chan) {
+    current->wait_chan = chan;
+    current->state = TASK_BLOCKED;
+    schedule();                         /* back here after task_wake_all(chan) */
+    current->wait_chan = 0;
+}
+
+void task_wake_all(const void *chan) {
+    uint32_t flags = irq_save();
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].state == TASK_BLOCKED && tasks[i].wait_chan == chan) {
+            tasks[i].state = TASK_READY;
+            tasks[i].wait_chan = 0;
+        }
+    irq_restore(flags);
 }
 
 void task_tick(void) {
@@ -234,6 +251,12 @@ void task_init(void) {
 }
 
 struct task *task_current(void) { return current; }
+
+int task_alive(int id) {
+    for (int i = 0; i < MAX_TASKS; i++)
+        if (tasks[i].id == id && tasks[i].state != TASK_UNUSED && tasks[i].state != TASK_DEAD) return 1;
+    return 0;
+}
 
 const struct task *task_get(int index) {
     return (index >= 0 && index < MAX_TASKS) ? &tasks[index] : 0;

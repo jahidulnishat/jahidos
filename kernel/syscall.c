@@ -12,13 +12,16 @@
 #include "drivers/vga.h"
 #include "drivers/timer.h"
 #include "arch/paging.h"
+#include "lib/kprintf.h"
 
 #define MAX_WRITE 1024
 
 static int32_t sys_write(const char *text, uint32_t len) {
     if (len > MAX_WRITE) len = MAX_WRITE;
     if (!paging_user_can_access((uint32_t)text, len)) return EFAULT;
+    console_lock();                      /* the whole text in one piece */
     for (uint32_t i = 0; i < len; i++) vga_putc(text[i]);
+    console_unlock();
     return (int32_t)len;
 }
 

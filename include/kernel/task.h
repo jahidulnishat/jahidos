@@ -19,6 +19,7 @@ struct task {
     uint32_t cpu_ticks;              /* timer ticks spent running                */
     uint8_t  ring;                   /* 0 = kernel thread, 3 = user process      */
     uint32_t *page_dir;              /* address space (kernel directory, or the process's own) */
+    const void *wait_chan;           /* BLOCKED in task_wait_on: what we wait for */
     void   (*entry)(void *arg);
     void    *arg;
     void   (*on_exit)(void *arg);    /* optional cleanup when it exits/is killed */
@@ -33,8 +34,15 @@ void task_yield(void);               /* let others run; sleeps the CPU if nobody
 void task_sleep_ms(uint32_t ms);
 void task_block(void);               /* wait until someone calls task_unblock (call with IF=0) */
 void task_unblock(struct task *t);   /* safe from an interrupt handler */
+
+/* Wait channels (like Unix sleep/wakeup): block until someone wakes `chan`.
+ * Call task_wait_on with interrupts OFF, after checking the condition,
+ * and check it again when you wake up. */
+void task_wait_on(const void *chan);
+void task_wake_all(const void *chan);
 void task_tick(void);                /* called by the timer IRQ: preemption */
 
+int task_alive(int id);                 /* 1 if the task exists and is not dead */
 struct task *task_current(void);
 const struct task *task_get(int index);   /* for `ps`: slot 0..MAX_TASKS-1 */
 const char *task_state_name(enum task_state s);

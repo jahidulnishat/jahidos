@@ -15,6 +15,7 @@
 #include "apps/demos.h"
 #include "kernel/process.h"
 #include "shell/fs_commands.h"
+#include "apps/synctest.h"
 #include "kernel/version.h"
 #include "lib/kprintf.h"
 #include "lib/string.h"
@@ -244,6 +245,11 @@ static void cmd_run(int argc, char **argv) {
     else                          kprintf("[%s exited with code %d]\n", argv[1], code);
 }
 
+static void cmd_synctest(int argc, char **argv) {
+    (void)argc; (void)argv;
+    synctest_run();
+}
+
 static void cmd_reboot(int argc, char **argv) {
     (void)argc; (void)argv;
     kprintf("Rebooting...\n");
@@ -274,6 +280,7 @@ static const struct command commands[] = {
     { "ps",     "",          "list running tasks",                   cmd_ps     },
     { "spawn",  "<demo>",    "start a demo task: spinner counter primes", cmd_spawn },
     { "kill",   "<id>",      "stop a task",                          cmd_kill   },
+    { "synctest","",         "race condition vs mutex + semaphores", cmd_synctest },
     { "panic",  "[ud2|pf]",    "crash on purpose (test the panic screen)", cmd_panic },
     { "reboot", "",          "restart the computer",                 cmd_reboot },
 };
