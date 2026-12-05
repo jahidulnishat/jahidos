@@ -66,7 +66,7 @@ docs/screenshots/  PNGs for the README
 - Screen row 0 is a status bar (title left, uptime clock right, redrawn by the timer IRQ once per second).
   Normal text scrolls in rows 1-24. The panic screen turns the bar off (and does `cli` first).
 - Scrollback (Phase 23, vga.c): every line that scrolls off (or is wiped by vga_clear) goes into a 500-line ring.
-  Page Up/Down (E0 49 / E0 51, handled in the keyboard IRQ) call `vga_view_scroll`, which saves the live rows
+  Page Up/Down (E0 49 / E0 51; also keypad 49/51 and Shift+Up/Down, handled in the keyboard IRQ) call `vga_view_scroll`, which saves the live rows
   and draws older lines. Any key press, vga_putc, vga_put_at below the status bar, or graphics mode calls
   `vga_view_live` first. Headless tests: leave ~0.5 s between key:pgup / key:pgdn steps.
 - IRQ handlers are registered with `irq_install_handler(n, fn)`; `irq_handler()` sends the EOI after `fn`.

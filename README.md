@@ -16,7 +16,7 @@ libc and no outside code: about 10,000 lines in total. It starts every CPU of th
 - **Interrupts**: IDT with all 32 CPU exceptions, 8259 PIC remapped to 32–47, `irq_install_handler()` API
 - **Panic screen**: a red screen with all registers on any CPU exception. On a page fault it also shows the faulting address (CR2).
 - **Drivers**
-  - VGA text mode with colors, scrolling, a status bar with a live uptime clock, and a 500-line scrollback (Page Up / Page Down)
+  - VGA text mode with colors, scrolling, a status bar with a live uptime clock, and a 500-line scrollback (Page Up / Page Down, or Shift + arrow keys)
   - PIT timer at 100 Hz
   - PS/2 keyboard (scancode set 1, Shift, Caps Lock, arrow keys, ring buffer)
   - PS/2 mouse (IRQ 12, 3-byte packets)

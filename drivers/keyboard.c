@@ -68,8 +68,8 @@ static void keyboard_irq(struct registers *r) {
         switch (sc) {
         case 0x49: vga_view_scroll(1);  break;   /* Page Up   */
         case 0x51: vga_view_scroll(-1); break;   /* Page Down */
-        case 0x48: push(KEY_UP);    break;
-        case 0x50: push(KEY_DOWN);  break;
+        case 0x48: if (shift) vga_view_scroll(1);  else push(KEY_UP);   break;   /* Shift+Up: scroll too */
+        case 0x50: if (shift) vga_view_scroll(-1); else push(KEY_DOWN); break;
         case 0x4B: push(KEY_LEFT);  break;
         case 0x4D: push(KEY_RIGHT); break;
         case 0x1C: push('\n');      break;   /* keypad Enter */
@@ -87,6 +87,8 @@ static void keyboard_irq(struct registers *r) {
     if (sc == SC_LSHIFT || sc == SC_RSHIFT) { shift = 1; return; }
     if (sc == SC_CTRL)                      { ctrl = 1; return; }
     if (sc == SC_CAPSLOCK)                  { caps = !caps; return; }
+    if (sc == 0x49)                         { vga_view_scroll(1);  return; }   /* keypad 9 = PgUp */
+    if (sc == 0x51)                         { vga_view_scroll(-1); return; }   /* keypad 3 = PgDn */
 
     char c = shift ? shift_map[sc] : normal_map[sc];
     if (!c) return;
