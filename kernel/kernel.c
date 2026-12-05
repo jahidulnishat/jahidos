@@ -16,6 +16,7 @@
 #include "arch/irq.h"
 #include "drivers/timer.h"
 #include "drivers/mouse.h"
+#include "kernel/logo.h"
 #include "arch/smp.h"
 #include "drivers/keyboard.h"
 #include "lib/kprintf.h"
@@ -66,11 +67,7 @@ static void run_crash_test(void) {
 
 static void banner(void) {
     vga_set_color(LIGHT_CYAN, BLACK);
-    kprintf("     _       _     _     _  ___  ____  \n");
-    kprintf("    | | __ _| |__ (_) __| |/ _ \\/ ___| \n");
-    kprintf(" _  | |/ _` | '_ \\| |/ _` | | | \\___ \\ \n");
-    kprintf("| |_| | (_| | | | | | (_| | |_| |___) |\n");
-    kprintf(" \\___/ \\__,_|_| |_|_|\\__,_|\\___/|____/ \n\n");
+    logo_print();
     vga_set_color(YELLOW, BLACK);
     kprintf("JahidOS v%s - booting...\n\n", JAHIDOS_VERSION);
 }

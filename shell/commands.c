@@ -18,6 +18,7 @@
 #include "apps/synctest.h"
 #include "apps/gfxdemo.h"
 #include "apps/smpdemo.h"
+#include "kernel/logo.h"
 #include "shell/net_commands.h"
 #include "drivers/pci.h"
 #include "kernel/version.h"
@@ -170,6 +171,13 @@ static void cmd_about(int argc, char **argv) {
     kprintf("Boots with GRUB (Multiboot), runs in protected mode, no libc.\n");
 }
 
+static void cmd_logo(int argc, char **argv) {
+    (void)argc; (void)argv;
+    logo_print();
+    vga_set_fg(YELLOW);
+    kprintf("JahidOS v%s - made by Md Jahidul Kamal Islam\n", JAHIDOS_VERSION);
+}
+
 static void cmd_time(int argc, char **argv) {
     (void)argc; (void)argv;
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -296,6 +304,7 @@ static const struct command commands[] = {
     { "time",    "",              "date and time (CMOS clock)",    cmd_time    },
     { "color",   "<fg> <bg>",     "text colors (no args: list)",   cmd_color   },
     { "about",   "",              "about JahidOS",                        cmd_about   },
+    { "logo",    "",              "show the big JahidOS logo",            cmd_logo    },
     { "mem",     "[map]",         "memory: total / used / free",          cmd_mem     },
     { "memtest", "",              "test page frames and kmalloc",  cmd_memtest },
     { "ls",      "[dir]",         "list a directory",                     cmd_ls      },

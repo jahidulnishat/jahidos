@@ -16,7 +16,7 @@ libc and no outside code: about 10,000 lines in total. It starts every CPU of th
 - **Interrupts**: IDT with all 32 CPU exceptions, 8259 PIC remapped to 32–47, `irq_install_handler()` API
 - **Panic screen**: a red screen with all registers on any CPU exception. On a page fault it also shows the faulting address (CR2).
 - **Drivers**
-  - VGA text mode with colors, scrolling, and a status bar with a live uptime clock
+  - VGA text mode with colors, scrolling, a status bar with a live uptime clock, and a 500-line scrollback (Page Up / Page Down)
   - PIT timer at 100 Hz
   - PS/2 keyboard (scancode set 1, Shift, Caps Lock, arrow keys, ring buffer)
   - PS/2 mouse (IRQ 12, 3-byte packets)
@@ -118,7 +118,7 @@ libc and no outside code: about 10,000 lines in total. It starts every CPU of th
 | `spawn <spinner\|counter\|primes>` | start a demo task that draws in the status bar |
 | `synctest` | a race condition without a lock, the same with a mutex, and a producer/consumer with semaphores |
 | `kill <id>` | stop a task |
-| `about` | about JahidOS |
+| `about` / `logo` | about JahidOS / the big JahidOS logo |
 | `panic [ud2\|pf]` | crash on purpose: divide by zero, invalid opcode, or NULL page fault |
 | `reboot` | restart the machine |
 
@@ -223,6 +223,7 @@ jahidos/
 - [x] Phase 20: TCP, socket system calls, and `wget` (an HTTP client)
 - [x] Phase 21: graphics for user programs, a PS/2 mouse driver, and a desktop with windows
 - [x] Phase 22: multiple CPUs: ACPI, local APIC, AP start-up, parallel jobs (`smp`)
+- [x] Phase 23: scrollback with Page Up / Page Down, and a `logo` command
 
 ## Author
 

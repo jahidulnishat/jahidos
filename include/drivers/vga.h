@@ -31,6 +31,10 @@ void vga_cursor_visible(int on);
 /* 1: text goes to a hidden copy (graphics mode is on); 0: show it again */
 void vga_use_shadow(int on);
 
+/* ---- scrollback: look at lines that have left the screen ---- */
+void vga_view_scroll(int pages);      /* + = older (Page Up), - = newer (Page Down) */
+void vga_view_live(void);             /* back to the live screen */
+
 /* ---- status bar: row 0 is reserved, text scrolls in rows 1-24 ---- */
 #define VGA_STATUS_COLOR VGA_COLOR(BLACK, LIGHT_GREY)
 void vga_status_bar(const char *title);   /* turn it on and draw the title */

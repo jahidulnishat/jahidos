@@ -32,7 +32,7 @@ arch/i386/     gdt.c gdt_flush.asm idt.c isr.c isr_stubs.asm pic.c irq.c irq_stu
                acpi.c (MADT) lapic.c (local APIC, IPIs) smp.c (start APs, job mailboxes) ap_boot.asm (trampoline)
 kernel/        kernel.c (kernel_main: init in order, then shell), panic.c, task.c (scheduler), sync.c (mutex, semaphore),
                syscall.c (int 0x80), process.c (user programs), file.c (open files), elf.c (ELF loader),
-               modules.c (GRUB modules), ugfx.c (framebuffer for user programs)
+               modules.c (GRUB modules), ugfx.c (framebuffer for user programs), logo.c (boot logo + `logo`)
 drivers/       vga.c serial.c timer.c keyboard.c mouse.c rtc.c ata.c (IDE disk, PIO) pci.c gfx.c (BGA graphics) e1000.c (NIC)
 net/           net.c (core, Ethernet, net task) arp.c ipv4.c (IP+ICMP) udp.c dhcp.c dns.c tcp.c (TCP client)
 fs/            fat.c (FAT16: subdirectories, VFAT long names) path.c (path_resolve, path_basename)
@@ -65,6 +65,10 @@ docs/screenshots/  PNGs for the README
 ## Design notes
 - Screen row 0 is a status bar (title left, uptime clock right, redrawn by the timer IRQ once per second).
   Normal text scrolls in rows 1-24. The panic screen turns the bar off (and does `cli` first).
+- Scrollback (Phase 23, vga.c): every line that scrolls off (or is wiped by vga_clear) goes into a 500-line ring.
+  Page Up/Down (E0 49 / E0 51, handled in the keyboard IRQ) call `vga_view_scroll`, which saves the live rows
+  and draws older lines. Any key press, vga_putc, vga_put_at below the status bar, or graphics mode calls
+  `vga_view_live` first. Headless tests: leave ~0.5 s between key:pgup / key:pgdn steps.
 - IRQ handlers are registered with `irq_install_handler(n, fn)`; `irq_handler()` sends the EOI after `fn`.
 - Keyboard: ring buffer filled by IRQ 1. `kbd_getchar()` blocks (wait channel = the buffer; returns -1 if the
   task is being killed), `kbd_poll()` returns -1 if empty. Ctrl+letter = 1..26; Ctrl+C calls the hook from
@@ -211,5 +215,6 @@ docs/screenshots/  PNGs for the README
 - [x] Phase 20 — TCP client (handshake, retransmit, window, FIN/RST), socket syscalls, `wget` HTTP client (v0.20)
 - [x] Phase 21 — PS/2 mouse, framebuffer mapped into user programs, `desktop` window system (v0.21)
 - [x] Phase 22 — SMP: ACPI MADT, local APIC, INIT/SIPI AP start-up, IPI job mailboxes, `smp` prime count (v0.22)
+- [x] Phase 23 — scrollback (Page Up / Page Down, 500 lines), `logo` command (v0.23)
 
-Current version: **v0.22**
+Current version: **v0.23**

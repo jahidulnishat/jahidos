@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "drivers/keyboard.h"
 #include "arch/irq.h"
+#include "drivers/vga.h"
 #include "arch/io.h"
 #include "kernel/task.h"
 
@@ -47,6 +48,7 @@ static int (*ctrl_c_hook)(void);    /* returns 1 if it handled Ctrl+C */
 
 /* Tasks waiting for a key block on the buffer's address (a wait channel) */
 static void push(uint8_t c) {
+    vga_view_live();                      /* typing returns from scrollback */
     uint32_t next = (head + 1) % BUF_SIZE;
     if (next != tail) { buffer[head] = c; head = next; }   /* full: drop key */
     task_wake_all((const void *)buffer);                    /* wake the readers */
@@ -64,6 +66,8 @@ static void keyboard_irq(struct registers *r) {
         if ((sc & ~SC_RELEASED) == SC_CTRL) { ctrl = !(sc & SC_RELEASED); return; }   /* right Ctrl */
         if (sc & SC_RELEASED) return;
         switch (sc) {
+        case 0x49: vga_view_scroll(1);  break;   /* Page Up   */
+        case 0x51: vga_view_scroll(-1); break;   /* Page Down */
         case 0x48: push(KEY_UP);    break;
         case 0x50: push(KEY_DOWN);  break;
         case 0x4B: push(KEY_LEFT);  break;
