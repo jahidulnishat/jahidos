@@ -182,11 +182,14 @@ static void cmd_time(int argc, char **argv) {
     (void)argc; (void)argv;
     static const char *months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    struct rtc_time t;
-    rtc_read(&t);
+    struct rtc_time t, u;
+    rtc_read_local(&t);
+    rtc_read(&u);
     if (t.month < 1 || t.month > 12) { kprintf("The RTC returned a strange date.\n"); return; }
-    kprintf("%s, %u %s %u  %02u:%02u:%02u (UTC)\n", rtc_weekday(&t), t.day, months[t.month - 1],
-            t.year, t.hour, t.minute, t.second);
+    kprintf("%s, %u %s %u  %02u:%02u:%02u  (%s)\n", rtc_weekday(&t), t.day, months[t.month - 1],
+            t.year, t.hour, t.minute, t.second, TIMEZONE_NAME);
+    kprintf("%s, %u %s %u  %02u:%02u:%02u  (UTC, the hardware clock)\n", rtc_weekday(&u), u.day,
+            months[u.month - 1], u.year, u.hour, u.minute, u.second);
 }
 
 static void cmd_panic(int argc, char **argv) {
@@ -301,7 +304,7 @@ static const struct command commands[] = {
     { "clear",   "",              "clear the screen",                     cmd_clear   },
     { "echo",    "<text>",        "print the text back",                  cmd_echo    },
     { "uptime",  "",              "time since boot",                      cmd_uptime  },
-    { "time",    "",              "date and time (CMOS clock)",    cmd_time    },
+    { "time",    "",              "date and time (Bangladesh)",    cmd_time    },
     { "color",   "<fg> <bg>",     "text colors (no args: list)",   cmd_color   },
     { "about",   "",              "about JahidOS",                        cmd_about   },
     { "logo",    "",              "show the big JahidOS logo",            cmd_logo    },

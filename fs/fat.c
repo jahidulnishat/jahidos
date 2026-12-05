@@ -370,7 +370,7 @@ static int make_short_name(struct dir *d, const char *name, char n83[11]) {
 
 static void stamp(struct dirent *e) {            /* set the modified time to now */
     struct rtc_time t;
-    rtc_read(&t);
+    rtc_read_local(&t);                 /* FAT stores local time, like Windows */
     e->mtime = (uint16_t)(t.hour << 11 | t.minute << 5 | t.second / 2);
     e->mdate = (uint16_t)((t.year - 1980) << 9 | t.month << 5 | t.day);
     e->adate = e->mdate;

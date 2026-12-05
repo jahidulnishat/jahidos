@@ -59,6 +59,26 @@ void rtc_read(struct rtc_time *t) {
     *t = a;
 }
 
+static int days_in_month(int month, int year) {
+    static const uint8_t days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return month == 2 && leap ? 29 : days[month - 1];
+}
+
+/* Add the time zone; past midnight the date moves on (to a new month
+ * or year too: 31 Dec 20:00 UTC is 1 Jan 02:00 in Bangladesh). */
+void rtc_read_local(struct rtc_time *t) {
+    rtc_read(t);
+    if (t->month < 1 || t->month > 12) return;        /* a broken clock: leave it */
+    int hour = t->hour + TIMEZONE_HOURS;
+    if (hour < 24) { t->hour = (uint8_t)hour; return; }
+    t->hour = (uint8_t)(hour - 24);
+    if (++t->day > days_in_month(t->month, t->year)) {
+        t->day = 1;
+        if (++t->month > 12) { t->month = 1; t->year++; }
+    }
+}
+
 const char *rtc_weekday(const struct rtc_time *t) {
     static const char *names[7] = { "Sunday", "Monday", "Tuesday", "Wednesday",
                                     "Thursday", "Friday", "Saturday" };

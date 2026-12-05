@@ -96,7 +96,7 @@ libc and no outside code: about 10,000 lines in total. It starts every CPU of th
 | `clear` | clear the screen |
 | `echo <text>` | print the text back |
 | `uptime` | time since boot |
-| `time` | date and time from the CMOS clock (UTC in QEMU) |
+| `time` | date and time in Bangladesh (UTC+6), and the UTC time of the CMOS clock |
 | `color <fg> <bg>` | change text colors, by name or number. With no arguments it shows the palette. |
 | `mem` / `mem map` | total, used and free memory, heap and paging info / the BIOS memory map |
 | `memtest` | self-test of the page frame allocator and `kmalloc`/`kfree` |

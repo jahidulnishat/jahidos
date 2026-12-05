@@ -107,7 +107,7 @@ docs/screenshots/  PNGs for the README
   `fat.c` keeps the whole FAT + root dir in RAM, writes back dirty FAT sectors to both copies.
   Phase 15: subdirectories (cluster chains with . and ..; loaded into RAM while walking a path, grown a
   cluster at a time) and VFAT long names (read + write, checksum checked; short names NAME~1..~4 then
-  hash `XX1A2B~1`). FS API takes clean absolute paths: resolve user input with `path_resolve(cwd, ...)`. Times come from the RTC (UTC). The FS and ATA
+  hash `XX1A2B~1`). FS API takes clean absolute paths: resolve user input with `path_resolve(cwd, ...)`. File times are local (Bangladesh, `rtc_read_local`). The FS and ATA
   driver are guarded by one FS mutex (Phase 14) inside fat.c's public functions. `run x` = `/bin/x.elf`, then module `x`; a name with '/' is a path from cwd.
 - Sync (Phase 14, `kernel/sync.c`): `struct mutex` (MUTEX_INIT) and `struct semaphore` (SEMAPHORE_INIT)
   built on wait channels: `task_wait_on(chan)` blocks, `task_wake_all(chan)` wakes. Mutexes are robust
@@ -186,7 +186,7 @@ docs/screenshots/  PNGs for the README
   SYS_MEMINFO / `ps` MEMORY column = mapped user pages.
 - A process's address space is freed only after its task is dead and switched away: foreground by
   `process_wait`, background (`&`) by `process_reap()` in the idle task. `vga_putc` is irq-safe.
-- RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC.
+- RTC (`drivers/rtc.c`): reads CMOS twice until stable, handles BCD and 12-hour mode. QEMU RTC = UTC; `rtc_read_local` adds TIMEZONE_HOURS (6, rtc.h) and carries the date over (month/year/leap years).
 - Snake draws with `vga_put_at` (CP437 block/box characters), timing from `timer_ticks()`, input from
   `kbd_poll()`. Body buffer comes from `kmalloc` and is freed on exit.
 - Testing tip: QEMU drops `sendkey` input while the VM is stopped (`stop`), so send keys only while running.
